@@ -1,0 +1,6 @@
+{
+  "name": "THÁI VIỆT E-SIGN — Cổng Trình Ký Điện Tử Thông Minh",
+  "description": "Thái Việt Corporation — Hệ Thống Phê Duyệt & Trình Ký Trực Tuyến thông minh theo lộ trình đa cấp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
