@@ -1,22 +1,25 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Building2,
-  ExternalLink,
   FileSearch,
+  Hash,
   Loader2,
   Mail,
+  Printer,
   Search,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { isSafeHttpUrl, searchDossiers } from '../services/api';
-import type { SearchDossierResult, StaffInfo } from '../types/esign';
+import { isDossierCompleted, parseAttachmentsField, searchDossiers } from '../services/api';
+import type { PrintableDossier, SearchDossierResult, StaffInfo } from '../types/esign';
+import { AttachmentList } from './AttachmentList';
 import { StepperTimeline, getStatusDisplay } from './StepperTimeline';
 
 interface SearchDossierTabProps {
   staffInfo: StaffInfo;
   initialQuery?: string | null;
   onConsumeInitialQuery?: () => void;
+  onPrintDossier?: (dossier: PrintableDossier) => void;
   onFallbackUsed?: () => void;
 }
 
@@ -24,6 +27,7 @@ export function SearchDossierTab({
   staffInfo,
   initialQuery,
   onConsumeInitialQuery,
+  onPrintDossier,
   onFallbackUsed,
 }: SearchDossierTabProps) {
   const { lang, t } = useLanguage();
@@ -180,13 +184,22 @@ export function SearchDossierTab({
           </div>
 
           {results.map((dossier, idx) => {
+            const isCompleted = isDossierCompleted(dossier.rawTrangThai, dossier.overallStatus);
             const overallCustomLabel =
-              dossier.overallStatus === 'approved'
+              dossier.overallStatus === 'approved' || isCompleted
                 ? t('statusCompleted')
                 : lang === 'vi'
                   ? dossier.trangThaiText
                   : undefined;
-            const overall = getStatusDisplay(dossier.overallStatus, t, overallCustomLabel);
+            const overall = getStatusDisplay(
+              isCompleted ? 'approved' : dossier.overallStatus,
+              t,
+              overallCustomLabel,
+            );
+            const resolvedAttachments =
+              dossier.attachments && dossier.attachments.length > 0
+                ? dossier.attachments
+                : parseAttachmentsField(undefined, dossier.linkFile);
 
             return (
               <article
@@ -203,6 +216,12 @@ export function SearchDossierTab({
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-200/80 text-[#1E3A8A] text-xs font-semibold">
                           <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                           <span>{dossier.donViNguon}</span>
+                        </span>
+                      )}
+                      {dossier.maDonVi && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-800 font-mono text-xs font-bold">
+                          <Hash className="w-3 h-3 text-indigo-600 shrink-0" />
+                          <span>{t('unitCodeBadgePrefix')} {dossier.maDonVi}</span>
                         </span>
                       )}
                       {(dossier.nguoiGui || dossier.emailGui) && (
@@ -227,18 +246,11 @@ export function SearchDossierTab({
                       </p>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
-                      {dossier.linkFile && isSafeHttpUrl(dossier.linkFile) && (
-                        <a
-                          href={dossier.linkFile}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-blue-700 hover:text-blue-900 underline underline-offset-4"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>{t('openAttachment')}</span>
-                        </a>
-                      )}
+                    <div className="space-y-3 pt-1">
+                      <AttachmentList
+                        attachments={dossier.attachments}
+                        fallbackLink={dossier.linkFile}
+                      />
 
                       {dossier.ccList && dossier.ccList.length > 0 && (
                         <div
@@ -253,11 +265,39 @@ export function SearchDossierTab({
                     </div>
                   </div>
 
-                  <div
-                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 self-start ${overall.badgeClass}`}
-                  >
-                    {overall.icon}
-                    <span>{overall.label}</span>
+                  <div className="flex flex-wrap md:flex-col items-start md:items-end gap-2.5 shrink-0">
+                    <div
+                      className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs sm:text-sm font-bold whitespace-nowrap ${overall.badgeClass}`}
+                    >
+                      {overall.icon}
+                      <span>{overall.label}</span>
+                    </div>
+
+                    {isCompleted && onPrintDossier && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPrintDossier({
+                            maHoSo: dossier.maHoSo,
+                            tieuDe: dossier.tieuDe,
+                            noiDung: dossier.noiDung,
+                            nguoiTrinhTen: dossier.nguoiGui || dossier.emailGui || '',
+                            nguoiTrinhEmail: dossier.emailGui || '',
+                            khoi: dossier.khoi,
+                            donVi: dossier.donVi,
+                            donViNguon: dossier.donViNguon,
+                            maDonVi: dossier.maDonVi,
+                            thoiGianTao: dossier.ngayGui,
+                            attachments: resolvedAttachments,
+                            steps: dossier.timeline,
+                          })
+                        }
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-cyan-500 hover:brightness-105 shadow-[0_6px_16px_rgba(37,99,235,0.28)] transition-all cursor-pointer whitespace-nowrap"
+                      >
+                        <Printer className="w-4 h-4" />
+                        <span>{t('exportPdfButton')}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 

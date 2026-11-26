@@ -7,6 +7,7 @@ import {
   Copy,
   FileText,
   GitFork,
+  Hash,
   Link2,
   Loader2,
   Lock,
@@ -46,6 +47,7 @@ export function CreateDossierTab({
   const [selectedTo, setSelectedTo] = useState<string[]>([]);
   const [selectedCc, setSelectedCc] = useState<string[]>([]);
   const [tieuDe, setTieuDe] = useState('');
+  const [maDonVi, setMaDonVi] = useState('');
   const [noiDung, setNoiDung] = useState('');
   const [linkFile, setLinkFile] = useState('');
 
@@ -159,9 +161,12 @@ export function CreateDossierTab({
           selectedKeywords: sortedToKeywords,
           ccKeywords: selectedCc,
           tieuDe,
+          maDonVi: maDonVi.trim(),
           noiDung,
           linkFile,
           donViNguon: staffInfo.donVi,
+          khoi: staffInfo.khoi,
+          donVi: staffInfo.phongBan,
           nguoiGui: staffInfo.hoTen,
         },
         buttons,
@@ -206,6 +211,7 @@ export function CreateDossierTab({
     setCreatedCode(null);
     setCreatedMessage(null);
     setTieuDe('');
+    setMaDonVi('');
     setNoiDung('');
     setLinkFile('');
     setSelectedTo([]);
@@ -511,6 +517,28 @@ export function CreateDossierTab({
                         setValidationMsg(null);
                       }}
                       placeholder={t('titlePlaceholder')}
+                      className="w-full pl-10 pr-4 py-3 text-sm rounded-2xl bg-white border border-blue-200/80 text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15 transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white/75 border border-indigo-100/90 p-3.5 shadow-xs">
+                  <label
+                    htmlFor="dossier-unit-code"
+                    className="block text-xs sm:text-sm font-bold text-[#0F172A] mb-1.5"
+                  >
+                    {t('unitCodeLabel')}
+                  </label>
+                  <div className="relative">
+                    <Hash className="w-4 h-4 text-indigo-500 absolute left-3.5 top-3.5 pointer-events-none" />
+                    <input
+                      id="dossier-unit-code"
+                      type="text"
+                      value={maDonVi}
+                      onChange={(e) => {
+                        setMaDonVi(e.target.value);
+                      }}
+                      placeholder={t('unitCodePlaceholder')}
                       className="w-full pl-10 pr-4 py-3 text-sm rounded-2xl bg-white border border-blue-200/80 text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15 transition-all"
                     />
                   </div>

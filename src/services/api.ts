@@ -4,6 +4,7 @@ import type {
   ApproveDossierPayload,
   CreateDossierPayload,
   CreateDossierResponse,
+  DossierAttachment,
   MagicLinkDossier,
   PendingDossier,
   SearchDossierResult,
@@ -385,6 +386,106 @@ export function isSafeHttpUrl(url?: string): boolean {
   }
 }
 
+function extractFilenameFromUrl(url: string, fallbackIndex = 1): string {
+  try {
+    const parsed = new URL(url.trim());
+    const pathname = decodeURIComponent(parsed.pathname || '');
+    const segments = pathname.split('/').filter(Boolean);
+    const lastSeg = segments[segments.length - 1] || '';
+
+    // Google Drive links typically look like /file/d/<id>/view or /folders/<id>
+    if (
+      parsed.hostname.includes('drive.google.com') ||
+      parsed.hostname.includes('docs.google.com')
+    ) {
+      if (lastSeg && !['view', 'edit', 'preview', 'usp=sharing', 'open'].includes(lastSeg.toLowerCase()) && /\.[a-z0-9]{2,6}$/i.test(lastSeg)) {
+        return lastSeg;
+      }
+      return fallbackIndex > 1 ? `Tài liệu đính kèm (${fallbackIndex})` : 'Tài liệu đính kèm';
+    }
+
+    if (lastSeg && lastSeg.length <= 120 && /\.[a-z0-9]{2,6}$/i.test(lastSeg)) {
+      return lastSeg;
+    }
+  } catch {
+    // ignore URL parse error
+  }
+  return fallbackIndex > 1 ? `Tài liệu đính kèm (${fallbackIndex})` : 'Tài liệu đính kèm';
+}
+
+export function parseAttachmentsField(
+  rawAttachments: unknown,
+  fallbackLinkFile?: string,
+): DossierAttachment[] {
+  const results: DossierAttachment[] = [];
+  const seenUrls = new Set<string>();
+
+  const pushEntry = (nameRaw: string, urlRaw: string) => {
+    const cleanUrl = urlRaw.trim();
+    if (!isSafeHttpUrl(cleanUrl) || seenUrls.has(cleanUrl)) return;
+    seenUrls.add(cleanUrl);
+    const cleanName = nameRaw.trim() || extractFilenameFromUrl(cleanUrl, results.length + 1);
+    results.push({ name: cleanName, url: cleanUrl });
+  };
+
+  let source: unknown = rawAttachments;
+  if (typeof source === 'string' && source.trim().startsWith('[')) {
+    try {
+      source = JSON.parse(source.trim());
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+
+  if (Array.isArray(source)) {
+    for (const item of source) {
+      if (typeof item === 'string') {
+        pushEntry('', item);
+      } else if (isRecord(item)) {
+        const url = getStr(item, ['url', 'link', 'href', 'fileUrl', 'linkFile']);
+        const name = getStr(item, ['name', 'fileName', 'title', 'tenFile', 'ten']);
+        if (url) pushEntry(name, url);
+      }
+    }
+  } else if (typeof source === 'string' && source.trim()) {
+    const parts = source
+      .split(/[\n,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const p of parts) {
+      pushEntry('', p);
+    }
+  }
+
+  if (results.length === 0 && fallbackLinkFile && fallbackLinkFile.trim()) {
+    const parts = fallbackLinkFile
+      .split(/[\n,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const p of parts) {
+      pushEntry('', p);
+    }
+  }
+
+  return results;
+}
+
+export function isDossierCompleted(rawTrangThai?: string, overallStatus?: StepStatus): boolean {
+  if (overallStatus === 'approved') return true;
+  if (!rawTrangThai) return false;
+  const normalized = rawTrangThai
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return (
+    normalized === 'HOAN_TAT' ||
+    normalized.includes('HOAN_TAT') ||
+    normalized.includes('HOAN TAT') ||
+    normalized.includes('HOAN THANH')
+  );
+}
+
 export function normalizeStepStatus(rawStatus: string): StepStatus {
   const s = rawStatus
     .toLowerCase()
@@ -401,6 +502,8 @@ export function normalizeStepStatus(rawStatus: string): StepStatus {
     return 'rejected';
   }
   if (
+    s.includes('hoan_tat') ||
+    s.includes('hoan tat') ||
     s.includes('da duyet') ||
     (s.includes('duyet') && !s.includes('cho duyet') && !s.includes('chua duyet')) ||
     s.includes('approved') ||
@@ -425,17 +528,27 @@ export function normalizeStepStatus(rawStatus: string): StepStatus {
 
 function normalizeStep(item: AnyRecord, index: number): ApprovalStep {
   const capBac =
-    getStr(item, ['capBac', 'CapBac', 'cap', 'Cap', 'keyword', 'Keyword', 'role', 'chucVu']) ||
+    getStr(item, ['role', 'capBac', 'CapBac', 'cap', 'Cap', 'keyword', 'Keyword', 'chucVu']) ||
     `Cấp ${index + 1}`;
-  const keyword = getStr(item, ['keyword', 'Keyword', 'capBac', 'CapBac']);
+  const keyword = getStr(item, ['keyword', 'Keyword', 'capBac', 'CapBac', 'role']);
   const hoTen =
-    getStr(item, ['hoTen', 'HoTen', 'ten', 'name', 'nguoiDuyet', 'NguoiDuyet', 'approver']) ||
+    getStr(item, ['name', 'hoTen', 'HoTen', 'ten', 'nguoiDuyet', 'NguoiDuyet', 'approver']) ||
     'Chưa xác định';
   const email = getStr(item, ['email', 'Email', 'emailNguoiDuyet']);
   const trangThaiText =
     getStr(item, ['trangThai', 'TrangThai', 'status', 'ketQua', 'KetQua', 'state']) || 'Chưa tới lượt';
-  const thoiGian = getStr(item, ['thoiGian', 'ThoiGian', 'ngayDuyet', 'timestamp', 'updatedAt', 'time']);
-  const ghiChu = getStr(item, ['ghiChu', 'GhiChu', 'note', 'comment', 'lyDo', 'nhanXet']);
+  const thoiGian = getStr(item, [
+    'approvedAt',
+    'ApprovedAt',
+    'ngayGioDuyet',
+    'thoiGian',
+    'ThoiGian',
+    'ngayDuyet',
+    'timestamp',
+    'updatedAt',
+    'time',
+  ]);
+  const ghiChu = getStr(item, ['note', 'ghiChu', 'GhiChu', 'comment', 'lyDo', 'nhanXet']);
   const levelRaw = item.level ?? item.Level ?? item.thuTu ?? item.step;
   const parsedLevel = typeof levelRaw === 'number' ? levelRaw : Number(levelRaw);
 
@@ -764,9 +877,10 @@ export async function fetchMagicLinkDossier(
       false;
 
     const khoi = getStr(record, ['khoi', 'Khoi']);
-    const phongBan = getStr(record, ['phongBan', 'PhongBan', 'donVi', 'DonVi', 'donViNguon']);
+    const donVi = getStr(record, ['donVi', 'DonVi', 'phongBan', 'PhongBan']);
+    const maDonVi = getStr(record, ['maDonVi', 'MaDonVi', 'maTrai', 'maBoPhan', 'unitCode']);
     const donViNguon =
-      [khoi, phongBan].filter(Boolean).join(' - ') ||
+      [khoi, donVi].filter(Boolean).join(' - ') ||
       getStr(record, ['donViNguon', 'donVi']) ||
       'Nội bộ Thái Việt';
 
@@ -781,22 +895,31 @@ export async function fetchMagicLinkDossier(
     const rawCc = record.ccList ?? record.cc ?? record.ccKeywords ?? record.nguoiNhanCC;
     const rawStatusText = getStr(record, ['trangThai', 'TrangThai', 'status']) || 'Đang trình ký';
     const statusMessage = getStr(record, ['thongBao', 'statusMessage', 'message', 'msg']);
+    const linkFile = getStr(record, ['linkFile', 'LinkFile', 'fileLink', 'link']) || undefined;
+    const rawAttachments = record.attachments ?? record.Attachments ?? record.files ?? record.chungTu;
+    const attachments = parseAttachmentsField(rawAttachments, linkFile);
 
     return {
       maHoSo: getStr(record, ['maHoSo', 'MaHoSo', 'code']) || cleanCode,
       email: cleanEmail,
       token: cleanToken,
+      khoi: khoi || undefined,
+      donVi: donVi || undefined,
+      maDonVi: maDonVi || undefined,
       donViNguon,
-      nguoiGui: getStr(record, ['nguoiGui', 'NguoiGui', 'hoTenNguoiGui']) || undefined,
-      emailGui: getStr(record, ['emailGui', 'EmailGui']) || undefined,
-      ngayGui: getStr(record, ['ngayGui', 'NgayGui', 'ngayTao']) || undefined,
+      nguoiGui:
+        getStr(record, ['nguoiTrinhTen', 'nguoiGui', 'NguoiGui', 'hoTenNguoiGui']) || undefined,
+      emailGui: getStr(record, ['nguoiTrinhEmail', 'emailGui', 'EmailGui']) || undefined,
+      ngayGui: getStr(record, ['thoiGianTao', 'ngayGui', 'NgayGui', 'ngayTao']) || undefined,
       tieuDe: getStr(record, ['tieuDe', 'TieuDe', 'title']) || `Hồ sơ ${cleanCode}`,
       noiDung: getStr(record, ['noiDung', 'NoiDung', 'content', 'description']),
-      linkFile: getStr(record, ['linkFile', 'LinkFile', 'fileLink', 'link']) || undefined,
+      linkFile,
+      attachments,
       ccList: parseCcField(rawCc),
       lichSu,
       coTheDuyetNgay,
       statusMessage: statusMessage || undefined,
+      rawTrangThai: rawStatusText,
       trangThaiText: rawStatusText,
       overallStatus: normalizeStepStatus(rawStatusText),
       isFallback: false,
@@ -815,6 +938,7 @@ export async function fetchMagicLinkDossier(
         donViNguon: 'Thái Việt Corporation',
         tieuDe: cleanCode,
         noiDung: '',
+        attachments: [],
         ccList: [],
         lichSu: [],
         coTheDuyetNgay: false,
@@ -852,6 +976,9 @@ export async function fetchMagicLinkDossier(
       maHoSo: matched.maHoSo,
       email: cleanEmail,
       token: cleanToken,
+      khoi: matched.khoi,
+      donVi: matched.donVi,
+      maDonVi: matched.maDonVi,
       donViNguon: matched.donViNguon || 'Thái Việt Corporation',
       nguoiGui: matched.nguoiGui,
       emailGui: matched.emailGui,
@@ -859,10 +986,15 @@ export async function fetchMagicLinkDossier(
       tieuDe: matched.tieuDe,
       noiDung: matched.noiDung,
       linkFile: matched.linkFile,
+      attachments:
+        matched.attachments && matched.attachments.length > 0
+          ? matched.attachments
+          : parseAttachmentsField(undefined, matched.linkFile),
       ccList: matched.ccList || [],
       lichSu: matched.timeline,
       coTheDuyetNgay,
       statusMessage: statusMessage || undefined,
+      rawTrangThai: matched.rawTrangThai,
       trangThaiText: matched.trangThaiText,
       overallStatus: matched.overallStatus,
       isFallback: true,
@@ -924,6 +1056,7 @@ export async function createDossier(
         selectedKeywords: payload.selectedKeywords,
         ccKeywords: payload.ccKeywords,
         tieuDe: payload.tieuDe.trim(),
+        maDonVi: (payload.maDonVi || '').trim(),
         noiDung: payload.noiDung.trim(),
         linkFile: payload.linkFile.trim(),
       });
@@ -1004,15 +1137,23 @@ export async function createDossier(
     return info ? `${kw} (${info.hoTen})` : kw;
   });
 
+  const cleanLink = payload.linkFile.trim();
+  const cleanUnitCode = (payload.maDonVi || '').trim();
+
   const newDossier: SearchDossierResult = {
     maHoSo: generatedCode,
     tieuDe: payload.tieuDe.trim(),
     noiDung: payload.noiDung.trim(),
-    linkFile: payload.linkFile.trim() || undefined,
+    linkFile: cleanLink || undefined,
+    attachments: parseAttachmentsField(undefined, cleanLink),
     emailGui: payload.emailGui.trim(),
     nguoiGui: payload.nguoiGui || payload.emailGui.trim(),
+    khoi: payload.khoi,
+    donVi: payload.donVi,
+    maDonVi: cleanUnitCode || undefined,
     donViNguon: payload.donViNguon || 'Nội bộ Thái Việt',
     ngayGui: formatNowVi(),
+    rawTrangThai: 'DANG_CHO',
     trangThaiText: `Đang chờ Level ${minLevel} duyệt`,
     overallStatus: 'pending',
     ccList: ccDisplay,
@@ -1064,11 +1205,20 @@ export async function getPendingDossiers(
           tieuDe: d.tieuDe,
           noiDung: d.noiDung,
           linkFile: d.linkFile,
+          attachments:
+            d.attachments && d.attachments.length > 0
+              ? d.attachments
+              : parseAttachmentsField(undefined, d.linkFile),
           emailGui: d.emailGui || '',
           nguoiGui: d.nguoiGui,
+          khoi: d.khoi,
+          donVi: d.donVi,
+          maDonVi: d.maDonVi,
           donViNguon: d.donViNguon || 'Nội bộ Thái Việt',
           ngayGui: d.ngayGui,
           capHienTai: myStep?.capBac,
+          rawTrangThai: d.rawTrangThai,
+          overallStatus: d.overallStatus,
           ccList: d.ccList || [],
           lichSu: relevantProgress,
         };
@@ -1099,7 +1249,10 @@ export async function getPendingDossiers(
         'attachment',
         'taiLieu',
       ]);
+      const rawAttachments = item.attachments ?? item.Attachments ?? item.files ?? item.chungTu;
+      const attachments = parseAttachmentsField(rawAttachments, linkFile);
       const emailGui = getStr(item, [
+        'nguoiTrinhEmail',
         'emailGui',
         'EmailGui',
         'nguoiGuiEmail',
@@ -1107,6 +1260,7 @@ export async function getPendingDossiers(
         'email',
       ]);
       const nguoiGui = getStr(item, [
+        'nguoiTrinhTen',
         'nguoiGui',
         'NguoiGui',
         'tenNguoiGui',
@@ -1122,11 +1276,13 @@ export async function getPendingDossiers(
         'donViNguon',
         'department',
       ]);
+      const maDonVi = getStr(item, ['maDonVi', 'MaDonVi', 'maTrai', 'maBoPhan', 'unitCode']);
       const donViNguon =
         [khoi, phongBan].filter(Boolean).join(' - ') ||
         getStr(item, ['donViNguon', 'donVi', 'DonVi', 'phongBan']) ||
         'Nội bộ Thái Việt';
       const ngayGui = getStr(item, [
+        'thoiGianTao',
         'ngayGui',
         'NgayGui',
         'ngayTao',
@@ -1135,6 +1291,7 @@ export async function getPendingDossiers(
         'thoiGian',
       ]);
       const capHienTai = getStr(item, ['capHienTai', 'CapHienTai', 'currentStep', 'keyword']);
+      const rawTrangThai = getStr(item, ['trangThai', 'TrangThai', 'status']);
 
       const rawHistory =
         item.lichSu ??
@@ -1146,21 +1303,27 @@ export async function getPendingDossiers(
         item.approvalHistory;
 
       const rawCc = item.ccList ?? item.cc ?? item.ccKeywords ?? item.nguoiNhanCC;
+      const lichSu = parseStepsField(rawHistory);
 
       return {
         maHoSo,
         tieuDe,
         noiDung,
         linkFile: linkFile || undefined,
+        attachments,
         emailGui,
         nguoiGui: nguoiGui || undefined,
         khoi: khoi || undefined,
         phongBan: phongBan || undefined,
+        donVi: phongBan || undefined,
+        maDonVi: maDonVi || undefined,
         donViNguon,
         ngayGui: ngayGui || undefined,
         capHienTai: capHienTai || undefined,
+        rawTrangThai: rawTrangThai || undefined,
+        overallStatus: rawTrangThai ? normalizeStepStatus(rawTrangThai) : undefined,
         ccList: parseCcField(rawCc),
-        lichSu: parseStepsField(rawHistory),
+        lichSu,
       };
     });
 
@@ -1251,6 +1414,7 @@ export async function approveDossier(
     return {
       ...dossier,
       timeline: nextTimeline,
+      rawTrangThai: !isApprove ? 'TU_CHOI' : allApproved ? 'HOAN_TAT' : 'DANG_CHO',
       overallStatus: !isApprove
         ? ('rejected' as StepStatus)
         : allApproved
@@ -1320,12 +1484,22 @@ export async function searchDossiers(
       const tieuDe = getStr(item, ['tieuDe', 'TieuDe', 'title', 'subject']) || 'Tờ trình trình ký';
       const noiDung = getStr(item, ['noiDung', 'NoiDung', 'content', 'description']);
       const linkFile = getStr(item, ['linkFile', 'LinkFile', 'fileLink', 'link', 'attachment']);
-      const emailGui = getStr(item, ['emailGui', 'EmailGui', 'senderEmail']);
-      const nguoiGui = getStr(item, ['nguoiGui', 'NguoiGui', 'tenNguoiGui', 'hoTen']);
+      const rawAttachments = item.attachments ?? item.Attachments ?? item.files ?? item.chungTu;
+      const attachments = parseAttachmentsField(rawAttachments, linkFile);
+      const emailGui = getStr(item, ['nguoiTrinhEmail', 'emailGui', 'EmailGui', 'senderEmail']);
+      const nguoiGui = getStr(item, ['nguoiTrinhTen', 'nguoiGui', 'NguoiGui', 'tenNguoiGui', 'hoTen']);
       const khoi = getStr(item, ['khoi', 'Khoi']);
       const phongBan = getStr(item, ['phongBan', 'PhongBan', 'donVi', 'DonVi', 'donViNguon']);
+      const maDonVi = getStr(item, ['maDonVi', 'MaDonVi', 'maTrai', 'maBoPhan', 'unitCode']);
       const donViNguon = [khoi, phongBan].filter(Boolean).join(' - ') || undefined;
-      const ngayGui = getStr(item, ['ngayGui', 'NgayGui', 'ngayTao', 'createdAt', 'timestamp']);
+      const ngayGui = getStr(item, [
+        'thoiGianTao',
+        'ngayGui',
+        'NgayGui',
+        'ngayTao',
+        'createdAt',
+        'timestamp',
+      ]);
 
       const rawTimeline =
         item.timeline ??
@@ -1345,7 +1519,7 @@ export async function searchDossiers(
         (timeline.some((s) => s.status === 'rejected')
           ? 'Từ chối'
           : timeline.length > 0 && timeline.every((s) => s.status === 'approved')
-            ? 'Hoàn tất phê duyệt'
+            ? 'HOAN_TAT'
             : 'Đang trình ký');
 
       return {
@@ -1353,11 +1527,16 @@ export async function searchDossiers(
         tieuDe,
         noiDung,
         linkFile: linkFile || undefined,
+        attachments,
         emailGui: emailGui || undefined,
         nguoiGui: nguoiGui || undefined,
+        khoi: khoi || undefined,
+        donVi: phongBan || undefined,
+        maDonVi: maDonVi || undefined,
         donViNguon,
         ngayGui: ngayGui || undefined,
-        trangThaiText: rawStatus,
+        rawTrangThai: rawStatus,
+        trangThaiText: rawStatus === 'HOAN_TAT' ? 'Hoàn tất phê duyệt' : rawStatus,
         overallStatus: normalizeStepStatus(rawStatus),
         ccList: parseCcField(rawCc),
         timeline,

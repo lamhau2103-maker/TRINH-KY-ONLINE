@@ -2,19 +2,22 @@ import { useState } from 'react';
 import {
   Building2,
   CheckCircle2,
-  ExternalLink,
+  Clock,
+  Hash,
   History,
   Inbox,
   Loader2,
   Mail,
   MessageSquareText,
+  Printer,
   RefreshCw,
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { approveDossier, isSafeHttpUrl } from '../services/api';
-import type { PendingDossier, StaffInfo } from '../types/esign';
+import { approveDossier, isDossierCompleted, parseAttachmentsField } from '../services/api';
+import type { PendingDossier, PrintableDossier, StaffInfo } from '../types/esign';
+import { AttachmentList } from './AttachmentList';
 import { getStatusDisplay } from './StepperTimeline';
 
 interface PendingApprovalsTabProps {
@@ -22,6 +25,7 @@ interface PendingApprovalsTabProps {
   dossiers: PendingDossier[];
   loading: boolean;
   onRefresh: () => void;
+  onPrintDossier?: (dossier: PrintableDossier) => void;
   onFallbackUsed?: () => void;
 }
 
@@ -30,6 +34,7 @@ export function PendingApprovalsTab({
   dossiers,
   loading,
   onRefresh,
+  onPrintDossier,
   onFallbackUsed,
 }: PendingApprovalsTabProps) {
   const { lang, t } = useLanguage();
@@ -173,6 +178,12 @@ export function PendingApprovalsTab({
             const canReject = noteVal.trim().length > 0;
             const isBusy = submittingCode === dossier.maHoSo;
 
+            const isCompleted = isDossierCompleted(dossier.rawTrangThai, dossier.overallStatus);
+            const resolvedAttachments =
+              dossier.attachments && dossier.attachments.length > 0
+                ? dossier.attachments
+                : parseAttachmentsField(undefined, dossier.linkFile);
+
             return (
               <article
                 key={dossier.maHoSo}
@@ -188,6 +199,12 @@ export function PendingApprovalsTab({
                       <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                       <span>{dossier.donViNguon}</span>
                     </span>
+                    {dossier.maDonVi && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-800 font-mono text-xs font-bold">
+                        <Hash className="w-3 h-3 text-indigo-600 shrink-0" />
+                        <span>{t('unitCodeBadgePrefix')} {dossier.maDonVi}</span>
+                      </span>
+                    )}
                     {(dossier.nguoiGui || dossier.emailGui) && (
                       <span className="text-slate-600 text-xs sm:text-sm">
                         {t('senderLabel')}{' '}
@@ -198,11 +215,38 @@ export function PendingApprovalsTab({
                     )}
                   </div>
 
-                  {dossier.ngayGui && (
-                    <span className="font-mono text-xs tabular-nums text-slate-500 shrink-0">
-                      {dossier.ngayGui}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {dossier.ngayGui && (
+                      <span className="font-mono text-xs tabular-nums text-slate-500">
+                        {dossier.ngayGui}
+                      </span>
+                    )}
+                    {isCompleted && onPrintDossier && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPrintDossier({
+                            maHoSo: dossier.maHoSo,
+                            tieuDe: dossier.tieuDe,
+                            noiDung: dossier.noiDung,
+                            nguoiTrinhTen: dossier.nguoiGui || dossier.emailGui || '',
+                            nguoiTrinhEmail: dossier.emailGui || '',
+                            khoi: dossier.khoi,
+                            donVi: dossier.donVi || dossier.phongBan,
+                            donViNguon: dossier.donViNguon,
+                            maDonVi: dossier.maDonVi,
+                            thoiGianTao: dossier.ngayGui,
+                            attachments: resolvedAttachments,
+                            steps: dossier.lichSu,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-cyan-500 hover:brightness-105 shadow-sm transition-all cursor-pointer whitespace-nowrap"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>{t('exportPdfButton')}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Title, Content & Link */}
@@ -215,18 +259,11 @@ export function PendingApprovalsTab({
                     {dossier.noiDung || t('noDescriptionText')}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    {dossier.linkFile && isSafeHttpUrl(dossier.linkFile) && (
-                      <a
-                        href={dossier.linkFile}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-[#1E3A8A] bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors"
-                      >
-                        <ExternalLink className="w-4 h-4 shrink-0" />
-                        <span>{t('openAttachment')}</span>
-                      </a>
-                    )}
+                  <div className="space-y-3">
+                    <AttachmentList
+                      attachments={dossier.attachments}
+                      fallbackLink={dossier.linkFile}
+                    />
 
                     {dossier.ccList && dossier.ccList.length > 0 && (
                       <div
@@ -261,23 +298,26 @@ export function PendingApprovalsTab({
                             key={`${dossier.maHoSo}-prog-${idx}`}
                             className="rounded-xl bg-white/90 border border-blue-100/80 p-3 text-xs space-y-1.5 leading-relaxed"
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-[#0F172A]">
-                                {step.capBac} — {step.hoTen}
-                              </span>
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="font-bold text-[#0F172A]">
+                                  {step.capBac} — {step.hoTen}
+                                </div>
+                                {step.thoiGian && (
+                                  <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 tabular-nums">
+                                    <Clock className="w-3 h-3 text-blue-600 shrink-0" />
+                                    <span>{step.thoiGian}</span>
+                                  </div>
+                                )}
+                              </div>
                               <span
-                                className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold whitespace-nowrap ${display.badgeClass}`}
+                                className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold whitespace-nowrap shrink-0 ${display.badgeClass}`}
                               >
                                 {display.label}
                               </span>
                             </div>
-                            {step.thoiGian && (
-                              <div className="font-mono text-[11px] text-slate-400 tabular-nums">
-                                {step.thoiGian}
-                              </div>
-                            )}
                             {step.ghiChu && (
-                              <div className="flex items-start gap-1.5 text-slate-600 pt-1 border-t border-slate-100">
+                              <div className="flex items-start gap-1.5 text-slate-600 pt-1.5 border-t border-slate-100">
                                 <MessageSquareText className="w-3.5 h-3.5 text-blue-500 shrink-0 mt-0.5" />
                                 <span>{step.ghiChu}</span>
                               </div>

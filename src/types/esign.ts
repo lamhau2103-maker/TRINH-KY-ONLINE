@@ -27,6 +27,11 @@ export interface ApprovalKeyword {
 
 export type StepStatus = 'approved' | 'rejected' | 'pending' | 'waiting';
 
+export interface DossierAttachment {
+  name: string;
+  url: string;
+}
+
 export interface ApprovalStep {
   capBac: string;
   keyword?: string;
@@ -44,13 +49,18 @@ export interface PendingDossier {
   tieuDe: string;
   noiDung: string;
   linkFile?: string;
+  attachments: DossierAttachment[];
   emailGui: string;
   nguoiGui?: string;
   khoi?: string;
   phongBan?: string;
+  donVi?: string;
+  maDonVi?: string;
   donViNguon: string;
   ngayGui?: string;
   capHienTai?: string;
+  rawTrangThai?: string;
+  overallStatus?: StepStatus;
   ccList: string[];
   lichSu: ApprovalStep[];
 }
@@ -60,10 +70,15 @@ export interface SearchDossierResult {
   tieuDe: string;
   noiDung: string;
   linkFile?: string;
+  attachments: DossierAttachment[];
   emailGui?: string;
   nguoiGui?: string;
+  khoi?: string;
+  donVi?: string;
+  maDonVi?: string;
   donViNguon?: string;
   ngayGui?: string;
+  rawTrangThai?: string;
   trangThaiText: string;
   overallStatus: StepStatus;
   ccList: string[];
@@ -74,6 +89,9 @@ export interface MagicLinkDossier {
   maHoSo: string;
   email: string;
   token: string;
+  khoi?: string;
+  donVi?: string;
+  maDonVi?: string;
   donViNguon: string;
   nguoiGui?: string;
   emailGui?: string;
@@ -81,13 +99,30 @@ export interface MagicLinkDossier {
   tieuDe: string;
   noiDung: string;
   linkFile?: string;
+  attachments: DossierAttachment[];
   ccList: string[];
   lichSu: ApprovalStep[];
   coTheDuyetNgay: boolean;
   statusMessage?: string;
+  rawTrangThai?: string;
   trangThaiText?: string;
   overallStatus: StepStatus;
   isFallback?: boolean;
+}
+
+export interface PrintableDossier {
+  maHoSo: string;
+  tieuDe: string;
+  noiDung: string;
+  nguoiTrinhTen: string;
+  nguoiTrinhEmail: string;
+  khoi?: string;
+  donVi?: string;
+  donViNguon?: string;
+  maDonVi?: string;
+  thoiGianTao?: string;
+  attachments: DossierAttachment[];
+  steps: ApprovalStep[];
 }
 
 export interface CreateDossierPayload {
@@ -95,9 +130,12 @@ export interface CreateDossierPayload {
   selectedKeywords: string[];
   ccKeywords: string[];
   tieuDe: string;
+  maDonVi?: string;
   noiDung: string;
   linkFile: string;
   donViNguon?: string;
+  khoi?: string;
+  donVi?: string;
   nguoiGui?: string;
 }
 
