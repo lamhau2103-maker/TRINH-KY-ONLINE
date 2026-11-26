@@ -120,7 +120,7 @@ export function EofficeSheetContent({ dossier }: { dossier: PrintableDossier }) 
           ) : (
             <ul className="space-y-1">
               {dossier.attachments.map((file, idx) => (
-                <li key={`${file.url}-${idx}`} className="flex items-start gap-2">
+                <li key={`${file.name}-${file.url}-${idx}`} className="flex items-start gap-2">
                   <span aria-hidden="true" className="font-bold text-slate-900">
                     ☑
                   </span>

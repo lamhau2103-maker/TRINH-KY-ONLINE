@@ -33,6 +33,12 @@ export interface DossierAttachment {
   url: string;
 }
 
+export interface UploadedFilePayload {
+  name: string;
+  mimeType: string;
+  base64: string;
+}
+
 export interface ApprovalStep {
   capBac: string;
   keyword?: string;
@@ -133,7 +139,8 @@ export interface CreateDossierPayload {
   tieuDe: string;
   maDonVi?: string;
   noiDung: string;
-  linkFile: string;
+  linkFile?: string;
+  files?: UploadedFilePayload[];
   donViNguon?: string;
   khoi?: string;
   donVi?: string;

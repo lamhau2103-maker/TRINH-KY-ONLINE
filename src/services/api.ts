@@ -533,14 +533,21 @@ export function parseAttachmentsField(
   fallbackLinkFile?: string,
 ): DossierAttachment[] {
   const results: DossierAttachment[] = [];
-  const seenUrls = new Set<string>();
+  const seenKeys = new Set<string>();
 
   const pushEntry = (nameRaw: string, urlRaw: string) => {
     const cleanUrl = urlRaw.trim();
-    if (!isSafeHttpUrl(cleanUrl) || seenUrls.has(cleanUrl)) return;
-    seenUrls.add(cleanUrl);
-    const cleanName = nameRaw.trim() || extractFilenameFromUrl(cleanUrl, results.length + 1);
-    results.push({ name: cleanName, url: cleanUrl });
+    const cleanName = nameRaw.trim();
+    const hasSafeUrl = isSafeHttpUrl(cleanUrl);
+    if (!hasSafeUrl && (!cleanName || cleanUrl !== '')) return;
+
+    const dedupeKey = hasSafeUrl ? `url:${cleanUrl}` : `name:${cleanName.toLowerCase()}`;
+    if (seenKeys.has(dedupeKey)) return;
+    seenKeys.add(dedupeKey);
+
+    const resolvedName =
+      cleanName || extractFilenameFromUrl(cleanUrl, results.length + 1);
+    results.push({ name: resolvedName, url: hasSafeUrl ? cleanUrl : '' });
   };
 
   let source: unknown = rawAttachments;
@@ -559,7 +566,7 @@ export function parseAttachmentsField(
       } else if (isRecord(item)) {
         const url = getStr(item, ['url', 'link', 'href', 'fileUrl', 'linkFile']);
         const name = getStr(item, ['name', 'fileName', 'title', 'tenFile', 'ten']);
-        if (url) pushEntry(name, url);
+        if (url || name) pushEntry(name, url);
       }
     }
   } else if (typeof source === 'string' && source.trim()) {
@@ -746,9 +753,12 @@ async function fetchGasGet(params: Record<string, string>): Promise<unknown> {
   }
 }
 
-async function fetchGasPost(payload: Record<string, unknown>): Promise<unknown> {
+async function fetchGasPost(
+  payload: Record<string, unknown>,
+  timeoutMs = 14000,
+): Promise<unknown> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 14000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(GAS_API_URL, {
@@ -1175,19 +1185,30 @@ export async function createDossier(
   availableButtons: ApprovalKeyword[] = FALLBACK_BUTTONS,
   options?: { isTestAccount?: boolean },
 ): Promise<CreateDossierResponse> {
-  // Official production accounts submit 100% directly to Google Apps Script
+  const uploadedFiles = payload.files || [];
+
+  // Official production accounts submit 100% directly to Google Apps Script V8.2 (submitDoc)
   if (!options?.isTestAccount) {
     try {
-      const raw = await fetchGasPost({
-        action: 'create',
-        emailGui: payload.emailGui.trim(),
-        selectedKeywords: payload.selectedKeywords,
-        ccKeywords: payload.ccKeywords,
-        tieuDe: payload.tieuDe.trim(),
-        maDonVi: (payload.maDonVi || '').trim(),
-        noiDung: payload.noiDung.trim(),
-        linkFile: payload.linkFile.trim(),
-      });
+      const hasFiles = uploadedFiles.length > 0;
+      const raw = await fetchGasPost(
+        {
+          action: 'submitDoc',
+          emailGui: payload.emailGui.trim(),
+          selectedKeywords: payload.selectedKeywords,
+          ccKeywords: payload.ccKeywords,
+          tieuDe: payload.tieuDe.trim(),
+          maDonVi: (payload.maDonVi || '').trim(),
+          noiDung: payload.noiDung.trim(),
+          linkFile: (payload.linkFile || '').trim(),
+          files: uploadedFiles.map((f) => ({
+            name: f.name,
+            mimeType: f.mimeType,
+            base64: f.base64,
+          })),
+        },
+        hasFiles ? 45000 : 14000,
+      );
 
       const unwrapped = unwrapPayload(raw);
       const record = isRecord(unwrapped) ? unwrapped : isRecord(raw) ? raw : {};
@@ -1265,15 +1286,21 @@ export async function createDossier(
     return info ? `${kw} (${info.hoTen})` : kw;
   });
 
-  const cleanLink = payload.linkFile.trim();
+  const cleanLink = (payload.linkFile || '').trim();
   const cleanUnitCode = (payload.maDonVi || '').trim();
+  const demoFileAttachments: DossierAttachment[] = uploadedFiles.map((f) => ({
+    name: f.name,
+    url: '',
+  }));
+  const linkAttachments = parseAttachmentsField(undefined, cleanLink);
+  const combinedAttachments = [...demoFileAttachments, ...linkAttachments];
 
   const newDossier: SearchDossierResult = {
     maHoSo: generatedCode,
     tieuDe: payload.tieuDe.trim(),
     noiDung: payload.noiDung.trim(),
     linkFile: cleanLink || undefined,
-    attachments: parseAttachmentsField(undefined, cleanLink),
+    attachments: combinedAttachments,
     emailGui: payload.emailGui.trim(),
     nguoiGui: payload.nguoiGui || payload.emailGui.trim(),
     khoi: payload.khoi,
