@@ -7,12 +7,8 @@ interface DossierPrintSheetProps {
 
 const LOGO_URL = '/assets/aistudio/23-logo-thai-viet-corporation-removebg-preview__1__370dbc13.png';
 
-export function DossierPrintSheet({ dossier }: DossierPrintSheetProps) {
+export function EofficeSheetContent({ dossier }: { dossier: PrintableDossier }) {
   const { t } = useLanguage();
-
-  if (!dossier) {
-    return null;
-  }
 
   const unitDisplay =
     [dossier.khoi, dossier.donVi].filter(Boolean).join(' - ') ||
@@ -29,10 +25,7 @@ export function DossierPrintSheet({ dossier }: DossierPrintSheetProps) {
   const signatureSteps = approvedSteps.length > 0 ? approvedSteps : sortedSteps;
 
   return (
-    <div
-      id="eoffice-print-sheet"
-      className="hidden print-only bg-white text-slate-900 font-sans leading-relaxed"
-    >
+    <div className="bg-white text-slate-900 font-sans leading-relaxed">
       {/* Header */}
       <header className="flex items-start justify-between gap-4 pb-4 border-b-2 border-slate-900">
         <div className="flex items-center gap-3">
@@ -57,12 +50,12 @@ export function DossierPrintSheet({ dossier }: DossierPrintSheetProps) {
           </h1>
           <div className="text-xs text-slate-800">
             <span className="font-semibold">{t('pdfCodeLabel')}</span>{' '}
-            <span className="font-mono font-bold">{dossier.maHoSo}</span>
+            <span className="font-mono font-bold tabular-nums">{dossier.maHoSo}</span>
           </div>
           {dossier.thoiGianTao && (
             <div className="text-xs text-slate-700">
               <span className="font-semibold">{t('pdfCreatedDateLabel')}</span>{' '}
-              <span className="font-mono">{dossier.thoiGianTao}</span>
+              <span className="font-mono tabular-nums">{dossier.thoiGianTao}</span>
             </div>
           )}
         </div>
@@ -192,7 +185,7 @@ export function DossierPrintSheet({ dossier }: DossierPrintSheetProps) {
                         : step.trangThaiText}
                   </div>
                   {step.thoiGian && (
-                    <div className="font-mono text-[11px] text-slate-700 mt-0.5">
+                    <div className="font-mono text-[11px] tabular-nums text-slate-700 mt-0.5">
                       {step.thoiGian}
                     </div>
                   )}
@@ -231,7 +224,7 @@ export function DossierPrintSheet({ dossier }: DossierPrintSheetProps) {
               <div>
                 <div className="text-xs font-bold text-slate-900">{step.hoTen}</div>
                 {step.thoiGian && (
-                  <div className="text-[10px] font-mono text-slate-700 mt-0.5">
+                  <div className="text-[10px] font-mono tabular-nums text-slate-700 mt-0.5">
                     {step.thoiGian}
                   </div>
                 )}
@@ -244,6 +237,18 @@ export function DossierPrintSheet({ dossier }: DossierPrintSheetProps) {
           {t('pdfFooterNote')}
         </footer>
       </section>
+    </div>
+  );
+}
+
+export function DossierPrintSheet({ dossier }: DossierPrintSheetProps) {
+  if (!dossier) {
+    return null;
+  }
+
+  return (
+    <div id="eoffice-print-sheet" className="hidden print-only">
+      <EofficeSheetContent dossier={dossier} />
     </div>
   );
 }

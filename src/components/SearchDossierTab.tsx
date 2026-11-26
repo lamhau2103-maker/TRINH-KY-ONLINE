@@ -1,16 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Building2,
+  Eye,
   FileSearch,
   Hash,
   Loader2,
   Mail,
-  Printer,
   Search,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { isDossierCompleted, parseAttachmentsField, searchDossiers } from '../services/api';
+import { isFinalLevelApproved, parseAttachmentsField, searchDossiers } from '../services/api';
 import type { PrintableDossier, SearchDossierResult, StaffInfo } from '../types/esign';
 import { AttachmentList } from './AttachmentList';
 import { StepperTimeline, getStatusDisplay } from './StepperTimeline';
@@ -184,7 +184,11 @@ export function SearchDossierTab({
           </div>
 
           {results.map((dossier, idx) => {
-            const isCompleted = isDossierCompleted(dossier.rawTrangThai, dossier.overallStatus);
+            const isCompleted = isFinalLevelApproved(
+              dossier.rawTrangThai,
+              dossier.overallStatus,
+              dossier.timeline,
+            );
             const overallCustomLabel =
               dossier.overallStatus === 'approved' || isCompleted
                 ? t('statusCompleted')
@@ -292,10 +296,10 @@ export function SearchDossierTab({
                             steps: dossier.timeline,
                           })
                         }
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-cyan-500 hover:brightness-105 shadow-[0_6px_16px_rgba(37,99,235,0.28)] transition-all cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-105 shadow-[0_6px_16px_rgba(16,185,129,0.28)] transition-all cursor-pointer whitespace-nowrap"
                       >
-                        <Printer className="w-4 h-4" />
-                        <span>{t('exportPdfButton')}</span>
+                        <Eye className="w-4 h-4" />
+                        <span>{t('previewDownloadPdfButton')}</span>
                       </button>
                     )}
                   </div>

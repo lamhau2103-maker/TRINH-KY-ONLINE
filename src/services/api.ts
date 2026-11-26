@@ -217,7 +217,91 @@ const FALLBACK_STAFF_MAP: Record<string, StaffInfo> = {
 };
 
 const LEGACY_FALLBACK_DOSSIERS_KEY = 'tv_esign_fallback_dossiers_v6';
-const DAILY_TEST_DOSSIERS_KEY = 'tv_esign_daily_test_dossiers_v1';
+const LEGACY_DAILY_TEST_DOSSIERS_KEY = 'tv_esign_daily_test_dossiers_v1';
+const DEMO_STORAGE_PREFIX = 'TVC_DEMO_DATA_';
+
+export function getDemoStorageKey(): string {
+  return `${DEMO_STORAGE_PREFIX}${getTodayDateKey()}`;
+}
+
+export function createDemoStaffSession(
+  role: 'staff' | 'level1' | 'level2' | 'final',
+): StaffInfo {
+  const sessionDate = getTodayDateKey();
+  switch (role) {
+    case 'level1':
+      return {
+        email: 'qlta@thaiviet.com.vn',
+        registered: true,
+        hoTen: 'Nguyễn Quốc Bảo (QLT A)',
+        khoi: 'Khối Trại',
+        phongBan: 'Quản Lý Trại A',
+        donVi: 'Khối Trại - Quản Lý Trại A',
+        isApprover: true,
+        isAdmin: false,
+        isFallback: true,
+        isTestAccount: true,
+        demoRole: 'level1',
+        sessionDate,
+      };
+    case 'level2':
+      return {
+        email: 'qlv1@thaiviet.com.vn',
+        registered: true,
+        hoTen: 'Trần Minh Tuấn (QLV 1)',
+        khoi: 'Khối Vùng',
+        phongBan: 'Quản Lý Vùng 1',
+        donVi: 'Khối Vùng - Quản Lý Vùng 1',
+        isApprover: true,
+        isAdmin: false,
+        isFallback: true,
+        isTestAccount: true,
+        demoRole: 'level2',
+        sessionDate,
+      };
+    case 'final':
+      return {
+        email: 'tgd@thaiviet.com.vn',
+        registered: true,
+        hoTen: 'Phạm Hoàng Long (Ban Điều Hành)',
+        khoi: 'Ban Điều Hành',
+        phongBan: 'Tổng Giám Đốc',
+        donVi: 'Ban Điều Hành - Tổng Giám Đốc',
+        isApprover: true,
+        isAdmin: false,
+        isFallback: true,
+        isTestAccount: true,
+        demoRole: 'final',
+        sessionDate,
+      };
+    default:
+      return {
+        email: 'nhanvien.trai@thaiviet.com.vn',
+        registered: true,
+        hoTen: 'Nguyễn Văn An (Nhân viên Test)',
+        khoi: 'Khối Trại',
+        phongBan: 'Kho Heo / Trại 1',
+        donVi: 'Khối Trại - Kho Heo / Trại 1',
+        isApprover: false,
+        isAdmin: false,
+        isFallback: true,
+        isTestAccount: true,
+        demoRole: 'staff',
+        sessionDate,
+      };
+  }
+}
+
+export function isApproverUser(staff: StaffInfo, buttons: ApprovalKeyword[]): boolean {
+  if (staff.isTestAccount) {
+    return Boolean(staff.isAdmin || staff.isApprover);
+  }
+  if (staff.isAdmin || staff.isApprover || isAdminEmail(staff.email)) {
+    return true;
+  }
+  const lower = staff.email.trim().toLowerCase();
+  return buttons.some((b) => b.email && b.email.trim().toLowerCase() === lower);
+}
 
 interface DailyTestStorePayload {
   date: string;
@@ -225,29 +309,60 @@ interface DailyTestStorePayload {
 }
 
 export function purgeExpiredTestData(): void {
+  const todayKey = getDemoStorageKey();
   try {
-    // Clean up legacy sample data storage key if present
     localStorage.removeItem(LEGACY_FALLBACK_DOSSIERS_KEY);
+    localStorage.removeItem(LEGACY_DAILY_TEST_DOSSIERS_KEY);
 
-    const raw = localStorage.getItem(DAILY_TEST_DOSSIERS_KEY);
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(DEMO_STORAGE_PREFIX) && k !== todayKey) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+
+    const raw = localStorage.getItem(todayKey);
     if (!raw) return;
     const parsed = JSON.parse(raw) as Partial<DailyTestStorePayload>;
     if (!parsed || parsed.date !== getTodayDateKey()) {
-      localStorage.removeItem(DAILY_TEST_DOSSIERS_KEY);
+      localStorage.removeItem(todayKey);
     }
   } catch {
     try {
-      localStorage.removeItem(DAILY_TEST_DOSSIERS_KEY);
+      localStorage.removeItem(todayKey);
     } catch {
       // ignore
     }
   }
 }
 
+export function clearDemoTestData(): void {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(DEMO_STORAGE_PREFIX)) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+    localStorage.removeItem(LEGACY_FALLBACK_DOSSIERS_KEY);
+    localStorage.removeItem(LEGACY_DAILY_TEST_DOSSIERS_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 function readTestStore(): SearchDossierResult[] {
   purgeExpiredTestData();
   try {
-    const raw = localStorage.getItem(DAILY_TEST_DOSSIERS_KEY);
+    const raw = localStorage.getItem(getDemoStorageKey());
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<DailyTestStorePayload>;
       if (parsed && parsed.date === getTodayDateKey() && Array.isArray(parsed.dossiers)) {
@@ -266,7 +381,7 @@ function writeTestStore(list: SearchDossierResult[]) {
       date: getTodayDateKey(),
       dossiers: list,
     };
-    localStorage.setItem(DAILY_TEST_DOSSIERS_KEY, JSON.stringify(payload));
+    localStorage.setItem(getDemoStorageKey(), JSON.stringify(payload));
   } catch {
     // ignore
   }
@@ -484,6 +599,19 @@ export function isDossierCompleted(rawTrangThai?: string, overallStatus?: StepSt
     normalized.includes('HOAN TAT') ||
     normalized.includes('HOAN THANH')
   );
+}
+
+export function isFinalLevelApproved(
+  rawTrangThai?: string,
+  overallStatus?: StepStatus,
+  steps?: ApprovalStep[],
+): boolean {
+  if (rawTrangThai && rawTrangThai.trim().toUpperCase() === 'HOAN_TAT') return true;
+  if (isDossierCompleted(rawTrangThai, overallStatus)) return true;
+  if (Array.isArray(steps) && steps.length > 0 && steps.every((s) => s.status === 'approved')) {
+    return true;
+  }
+  return false;
 }
 
 export function normalizeStepStatus(rawStatus: string): StepStatus {
@@ -1102,7 +1230,7 @@ export async function createDossier(
     now.getDate(),
   ).padStart(2, '0')}`;
   const rand = Math.floor(100 + Math.random() * 900);
-  const generatedCode = `TV-${datePart}-${rand}`;
+  const generatedCode = `TVC-${datePart}-${rand}`;
 
   const buttonMap = new Map(availableButtons.map((b) => [b.keyword, b]));
   const approvers = payload.selectedKeywords
@@ -1547,4 +1675,110 @@ export async function searchDossiers(
   } catch {
     return { results: [], isFallback: false };
   }
+}
+
+function mapSearchDossierRecord(item: AnyRecord, idx: number): SearchDossierResult {
+  const maHoSo =
+    getStr(item, ['maHoSo', 'MaHoSo', 'ma_ho_so', 'id', 'code']) || `HS-${idx + 1}`;
+  const tieuDe = getStr(item, ['tieuDe', 'TieuDe', 'title', 'subject']) || 'Tờ trình trình ký';
+  const noiDung = getStr(item, ['noiDung', 'NoiDung', 'content', 'description']);
+  const linkFile = getStr(item, ['linkFile', 'LinkFile', 'fileLink', 'link', 'attachment']);
+  const rawAttachments = item.attachments ?? item.Attachments ?? item.files ?? item.chungTu;
+  const attachments = parseAttachmentsField(rawAttachments, linkFile);
+  const emailGui = getStr(item, ['nguoiTrinhEmail', 'emailGui', 'EmailGui', 'senderEmail']);
+  const nguoiGui = getStr(item, ['nguoiTrinhTen', 'nguoiGui', 'NguoiGui', 'tenNguoiGui', 'hoTen']);
+  const khoi = getStr(item, ['khoi', 'Khoi']);
+  const phongBan = getStr(item, ['phongBan', 'PhongBan', 'donVi', 'DonVi', 'donViNguon']);
+  const maDonVi = getStr(item, ['maDonVi', 'MaDonVi', 'maTrai', 'maBoPhan', 'unitCode']);
+  const donViNguon = [khoi, phongBan].filter(Boolean).join(' - ') || undefined;
+  const ngayGui = getStr(item, [
+    'thoiGianTao',
+    'ngayGui',
+    'NgayGui',
+    'ngayTao',
+    'createdAt',
+    'timestamp',
+  ]);
+
+  const rawTimeline =
+    item.timeline ??
+    item.Timeline ??
+    item.steps ??
+    item.loTrinh ??
+    item.LoTrinh ??
+    item.lichSu ??
+    item.LichSu ??
+    item.capDuyet;
+
+  const timeline = parseStepsField(rawTimeline);
+  const rawCc = item.ccList ?? item.cc ?? item.ccKeywords ?? item.nguoiNhanCC;
+
+  const rawStatus =
+    getStr(item, ['trangThai', 'TrangThai', 'status', 'ketQua', 'KetQua']) ||
+    (timeline.some((s) => s.status === 'rejected')
+      ? 'Từ chối'
+      : timeline.length > 0 && timeline.every((s) => s.status === 'approved')
+        ? 'HOAN_TAT'
+        : 'Đang trình ký');
+
+  return {
+    maHoSo,
+    tieuDe,
+    noiDung,
+    linkFile: linkFile || undefined,
+    attachments,
+    emailGui: emailGui || undefined,
+    nguoiGui: nguoiGui || undefined,
+    khoi: khoi || undefined,
+    donVi: phongBan || undefined,
+    maDonVi: maDonVi || undefined,
+    donViNguon,
+    ngayGui: ngayGui || undefined,
+    rawTrangThai: rawStatus,
+    trangThaiText: rawStatus === 'HOAN_TAT' ? 'Hoàn tất phê duyệt' : rawStatus,
+    overallStatus: normalizeStepStatus(rawStatus),
+    ccList: parseCcField(rawCc),
+    timeline,
+  };
+}
+
+export async function getSentDossiers(
+  userEmail: string,
+  options?: { isTestAccount?: boolean },
+): Promise<{ dossiers: SearchDossierResult[]; isFallback: boolean }> {
+  const cleanEmail = userEmail.trim();
+  const lowerEmail = cleanEmail.toLowerCase();
+
+  if (!cleanEmail) {
+    return { dossiers: [], isFallback: Boolean(options?.isTestAccount) };
+  }
+
+  if (options?.isTestAccount) {
+    const store = readTestStore();
+    const mine = store.filter((d) => (d.emailGui || '').trim().toLowerCase() === lowerEmail);
+    return { dossiers: mine, isFallback: true };
+  }
+
+  for (const action of ['getSent', 'getMySent']) {
+    try {
+      const raw = await fetchGasGet({
+        action,
+        email: cleanEmail,
+      });
+      const unwrapped = unwrapPayload(raw);
+      const arr = Array.isArray(unwrapped)
+        ? unwrapped.filter(isRecord)
+        : extractArray(unwrapped, ['sent', 'results', 'hoSo', 'dossiers', 'list', 'items', 'data']);
+      if (arr.length > 0 || Array.isArray(unwrapped)) {
+        return {
+          dossiers: arr.map(mapSearchDossierRecord),
+          isFallback: false,
+        };
+      }
+    } catch {
+      // try next action
+    }
+  }
+
+  return { dossiers: [], isFallback: false };
 }

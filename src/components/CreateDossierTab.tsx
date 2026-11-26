@@ -28,6 +28,7 @@ interface CreateDossierTabProps {
   buttons: ApprovalKeyword[];
   buttonsLoading: boolean;
   onNavigateToSearch: (maHoSo: string) => void;
+  onDossierCreated?: () => void;
   onFallbackUsed?: () => void;
 }
 
@@ -41,6 +42,7 @@ export function CreateDossierTab({
   buttons,
   buttonsLoading,
   onNavigateToSearch,
+  onDossierCreated,
   onFallbackUsed,
 }: CreateDossierTabProps) {
   const { lang, t } = useLanguage();
@@ -184,6 +186,7 @@ export function CreateDossierTab({
       setCreatedCode(result.maHoSo);
       setCreatedMessage(result.message || null);
       setCopied(false);
+      onDossierCreated?.();
     } finally {
       setSubmitting(false);
     }

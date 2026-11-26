@@ -50,9 +50,26 @@ export const translations = {
     adminOtpInvalidError: 'Mã xác thực Admin không chính xác. Vui lòng thử lại.',
 
     // Navigation Tabs
-    tabCreate: 'SOẠN TỜ TRÌNH MỚI',
-    tabPending: 'Chờ Tôi Duyệt',
-    tabSearch: 'Tra Cứu Mã Mail',
+    tabCreate: 'Soạn Mới',
+    tabPending: 'Mail chờ tôi duyệt',
+    tabSearch: 'Tra cứu mã mail',
+    tabSent: 'Các mail tôi gửi',
+
+    // Sandbox Demo Mode & Role Login
+    sandboxBannerBadge: 'CHẾ ĐỘ TRẢI NGHIỆM (DỮ LIỆU TEST — TỰ XÓA TRONG NGÀY)',
+    clearDemoDataButton: 'Xóa dữ liệu test ngay',
+    clearDemoDataSuccess: 'Đã xóa sạch toàn bộ dữ liệu thử nghiệm trong ngày.',
+    demoSectionTitle: 'Đăng nhập trải nghiệm theo vị trí / bộ phận',
+    demoSectionSubtitle:
+      'Dùng thử trọn quy trình trình ký (lưu cục bộ theo ngày, không ghi Google Sheets hay gửi email thật).',
+    demoRoleStaff: 'Nhân viên Trại / Bộ phận',
+    demoRoleStaffDesc: 'Kho Heo / Trại (3 nút: Soạn Mới, Tra cứu, Mail tôi gửi)',
+    demoRoleLevel1: 'Quản lý Trại / Trưởng Bộ phận (Cấp 1)',
+    demoRoleLevel1Desc: 'QLT A · Có quyền duyệt Cấp 1 (đủ 4 nút)',
+    demoRoleLevel2: 'Quản lý Vùng / Giám đốc Khối (Cấp 2)',
+    demoRoleLevel2Desc: 'QLV 1 · Có quyền duyệt Cấp 2 (đủ 4 nút)',
+    demoRoleFinal: 'Ban Điều Hành / Cấp cao nhất (Cấp cuối)',
+    demoRoleFinalDesc: 'Tổng Giám Đốc · Phê duyệt hoàn tất & xuất PDF',
 
     // Tab 1: SOẠN TỜ TRÌNH MỚI
     createPageTitle: 'SOẠN TỜ TRÌNH MỚI',
@@ -174,10 +191,24 @@ export const translations = {
     statusPending: 'Đang chờ duyệt',
     statusApproved: 'Đã duyệt',
     statusRejected: 'Từ chối',
-    statusCompleted: 'Đã hoàn tất',
+    statusCompleted: 'Hoàn tất phê duyệt',
     statusWaiting: 'Chưa tới lượt',
     approvedAtLabel: 'Thời gian:',
     notePrefixLabel: 'Ý kiến:',
+
+    // Tab 4: Các mail tôi gửi
+    sentPageTitle: 'Các mail tôi gửi',
+    sentPageSubtitle: 'Theo dõi toàn bộ tờ trình đã gửi của {email} và xem/tải PDF khi hoàn tất.',
+    emptySentTitle: 'Bạn chưa gửi tờ trình nào',
+    emptySentDesc: 'Các tờ trình bạn phát hành sẽ hiển thị tại đây để theo dõi tiến độ từng cấp và xuất PDF.',
+    sentStatusInProgress: 'Đang duyệt',
+    sentViewDetails: 'Xem chi tiết & Tiến độ',
+    sentHideDetails: 'Thu gọn chi tiết',
+    sentCountLabel: 'Tổng {n} hồ sơ đã gửi',
+    previewDownloadPdfButton: 'Xem PDF & Tải về',
+    pdfPreviewModalTitle: 'Xem trước Phiếu Trình Ký Điện Tử (Khổ A4)',
+    downloadSavePdfButton: 'Tải / Lưu File PDF (A4)',
+    closePreviewButton: 'Đóng',
 
     // A4 eOffice PDF Export
     exportPdfButton: 'Xuất File PDF',
@@ -255,9 +286,26 @@ export const translations = {
     adminOtpInvalidError: 'รหัสผ่านผู้ดูแลระบบไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง',
 
     // Navigation Tabs
-    tabCreate: 'สร้างเอกสารขออนุมัติ',
-    tabPending: 'รายการรออนุมัติ',
+    tabCreate: 'สร้างใหม่',
+    tabPending: 'รออนุมัติจากฉัน',
     tabSearch: 'ค้นหารหัสเอกสาร',
+    tabSent: 'เอกสารที่ฉันส่ง',
+
+    // Sandbox Demo Mode & Role Login
+    sandboxBannerBadge: 'โหมดทดลองใช้งาน (ข้อมูลทดสอบ — ลบอัตโนมัติภายในวันเดียว)',
+    clearDemoDataButton: 'ล้างข้อมูลทดสอบทันที',
+    clearDemoDataSuccess: 'ล้างข้อมูลทดสอบทั้งหมดเรียบร้อยแล้ว',
+    demoSectionTitle: 'เข้าสู่ระบบทดลองใช้งานตามตำแหน่ง / แผนก',
+    demoSectionSubtitle:
+      'ทดลองใช้งานขั้นตอนขออนุมัติครบวงจร (บันทึกเฉพาะในเครื่องตามวัน ไม่บันทึกลง Google Sheets และไม่ส่งอีเมลจริง)',
+    demoRoleStaff: 'พนักงานฟาร์ม / แผนก',
+    demoRoleStaffDesc: 'พนักงานคลัง / ฟาร์ม (3 เมนู: สร้างใหม่, ค้นหา, เอกสารที่ฉันส่ง)',
+    demoRoleLevel1: 'ผู้จัดการฟาร์ม / หัวหน้าแผนก (ระดับ 1)',
+    demoRoleLevel1Desc: 'QLT A · สิทธิ์อนุมัติระดับ 1 (ครบ 4 เมนู)',
+    demoRoleLevel2: 'ผู้จัดการเขต / ผู้อำนวยการสายงาน (ระดับ 2)',
+    demoRoleLevel2Desc: 'QLV 1 · สิทธิ์อนุมัติระดับ 2 (ครบ 4 เมนู)',
+    demoRoleFinal: 'คณะผู้บริหาร / ระดับสูงสุด (ระดับสุดท้าย)',
+    demoRoleFinalDesc: 'กรรมการผู้จัดการ · อนุมัติขั้นสุดท้ายและออก PDF',
 
     // Tab 1: Soạn Tờ Trình
     createPageTitle: 'สร้างเอกสารขออนุมัติ',
@@ -383,6 +431,20 @@ export const translations = {
     statusWaiting: 'ยังไม่ถึงลำดับ',
     approvedAtLabel: 'เวลา:',
     notePrefixLabel: 'ความเห็น:',
+
+    // Tab 4: Các mail tôi gửi
+    sentPageTitle: 'เอกสารที่ฉันส่ง',
+    sentPageSubtitle: 'ติดตามเอกสารขออนุมัติทั้งหมดที่ส่งโดย {email} และดู/ดาวน์โหลด PDF เมื่ออนุมัติครบถ้วน',
+    emptySentTitle: 'คุณยังไม่มีเอกสารที่ส่งขออนุมัติ',
+    emptySentDesc: 'เอกสารขออนุมัติที่คุณส่งจะแสดงที่นี่เพื่อติดตามความคืบหน้าแต่ละระดับและส่งออก PDF',
+    sentStatusInProgress: 'กำลังอนุมัติ',
+    sentViewDetails: 'ดูรายละเอียดและความคืบหน้า',
+    sentHideDetails: 'ซ่อนรายละเอียด',
+    sentCountLabel: 'ทั้งหมด {n} รายการ',
+    previewDownloadPdfButton: 'ดูตัวอย่างและดาวน์โหลด PDF',
+    pdfPreviewModalTitle: 'ตัวอย่างแบบฟอร์มขออนุมัติอิเล็กทรอนิกส์ (ขนาด A4)',
+    downloadSavePdfButton: 'ดาวน์โหลด / บันทึกไฟล์ PDF (A4)',
+    closePreviewButton: 'ปิด',
 
     // A4 eOffice PDF Export
     exportPdfButton: 'ส่งออกไฟล์ PDF',

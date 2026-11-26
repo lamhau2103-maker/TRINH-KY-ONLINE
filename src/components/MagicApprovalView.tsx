@@ -3,20 +3,20 @@ import {
   Building2,
   CheckCircle2,
   Clock,
+  Eye,
   Hash,
   History,
   Home,
   Loader2,
   Mail,
   MessageSquareText,
-  Printer,
   ShieldCheck,
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { approveDossier, isDossierCompleted, parseAttachmentsField } from '../services/api';
+import { approveDossier, isFinalLevelApproved, parseAttachmentsField } from '../services/api';
 import type { MagicLinkDossier, PrintableDossier } from '../types/esign';
 import { AttachmentList } from './AttachmentList';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -99,7 +99,11 @@ export function MagicApprovalView({
   }
 
   const canReject = note.trim().length > 0;
-  const isCompleted = isDossierCompleted(dossier.rawTrangThai, dossier.overallStatus);
+  const isCompleted = isFinalLevelApproved(
+    dossier.rawTrangThai,
+    dossier.overallStatus,
+    dossier.lichSu,
+  );
   const overallDisplay = getStatusDisplay(
     isCompleted ? 'approved' : dossier.overallStatus,
     t,
@@ -214,10 +218,10 @@ export function MagicApprovalView({
                         steps: dossier.lichSu,
                       })
                     }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-cyan-500 hover:brightness-105 shadow-sm transition-all cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-105 shadow-sm transition-all cursor-pointer whitespace-nowrap"
                   >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>{t('exportPdfButton')}</span>
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>{t('previewDownloadPdfButton')}</span>
                   </button>
                 )}
               </div>

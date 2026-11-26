@@ -3,22 +3,27 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AmbientBackground } from './components/AmbientBackground';
 import { CreateDossierTab } from './components/CreateDossierTab';
 import { DossierPrintSheet } from './components/DossierPrintSheet';
 import { HeaderBar } from './components/HeaderBar';
 import { LoginPortal } from './components/LoginPortal';
 import { MagicApprovalView } from './components/MagicApprovalView';
+import { PdfPreviewModal } from './components/PdfPreviewModal';
 import { PendingApprovalsTab } from './components/PendingApprovalsTab';
 import { SearchDossierTab } from './components/SearchDossierTab';
+import { SentDossiersTab } from './components/SentDossiersTab';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import {
   FALLBACK_BUTTONS,
+  clearDemoTestData,
   fetchMagicLinkDossier,
   getApprovalButtons,
   getPendingDossiers,
+  getSentDossiers,
   getTodayDateKey,
+  isApproverUser,
   purgeExpiredTestData,
 } from './services/api';
 import type {
@@ -26,6 +31,7 @@ import type {
   MagicLinkDossier,
   PendingDossier,
   PrintableDossier,
+  SearchDossierResult,
   StaffInfo,
   TabKey,
 } from './types/esign';
@@ -68,11 +74,22 @@ function AppContent() {
   const [pendingDossiers, setPendingDossiers] = useState<PendingDossier[]>([]);
   const [pendingLoading, setPendingLoading] = useState(false);
 
+  const [sentDossiers, setSentDossiers] = useState<SearchDossierResult[]>([]);
+  const [sentLoading, setSentLoading] = useState(false);
+
   const [pendingSearchQuery, setPendingSearchQuery] = useState<string | null>(null);
   const [isPreviewMode, setIsPreviewMode] = useState(false);
+  const [demoNotice, setDemoNotice] = useState<string | null>(null);
+
+  // Interactive A4 PDF Preview Modal & Hidden Print Sheet
+  const [previewPdfDossier, setPreviewPdfDossier] = useState<PrintableDossier | null>(null);
   const [printJob, setPrintJob] = useState<{ dossier: PrintableDossier; nonce: number } | null>(null);
 
-  const handlePrintDossier = useCallback((dossier: PrintableDossier) => {
+  const handleOpenPdfPreview = useCallback((dossier: PrintableDossier) => {
+    setPreviewPdfDossier(dossier);
+  }, []);
+
+  const handleDownloadPdf = useCallback((dossier: PrintableDossier) => {
     setPrintJob({ dossier, nonce: Date.now() });
   }, []);
 
@@ -88,7 +105,19 @@ function AppContent() {
     setIsPreviewMode(true);
   }, []);
 
-  const loadButtons = useCallback(async () => {
+  const canSeePendingTab = useMemo(
+    () => (staffInfo ? isApproverUser(staffInfo, buttons) : false),
+    [staffInfo, buttons],
+  );
+
+  const loadButtons = useCallback(async (isTestAccount?: boolean) => {
+    // Complete isolation in Demo / Test mode: do not hit live Google Sheets API
+    if (isTestAccount) {
+      setButtons(FALLBACK_BUTTONS);
+      setButtonsLoading(false);
+      return;
+    }
+
     setButtonsLoading(true);
     try {
       const res = await getApprovalButtons();
@@ -115,6 +144,22 @@ function AppContent() {
     }
   }, []);
 
+  const loadSent = useCallback(async (email: string, isTestAccount?: boolean) => {
+    const clean = email.trim();
+    if (!clean) {
+      setSentDossiers([]);
+      return;
+    }
+    setSentLoading(true);
+    try {
+      const res = await getSentDossiers(clean, { isTestAccount: Boolean(isTestAccount) });
+      setSentDossiers(res.dossiers);
+      if (res.isFallback) setIsPreviewMode(true);
+    } finally {
+      setSentLoading(false);
+    }
+  }, []);
+
   // Check Magic Link parameters immediately on initial page load
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -138,20 +183,30 @@ function AppContent() {
     }
   }, []);
 
-  // Load workspace data when authenticated
+  // Load buttons & sent dossiers when authenticated
   useEffect(() => {
     if (staffInfo) {
-      loadButtons();
-      if (staffInfo.isApprover || staffInfo.isAdmin) {
-        loadPending(staffInfo.email, staffInfo.isTestAccount);
-      } else {
-        setPendingDossiers([]);
-      }
+      loadButtons(staffInfo.isTestAccount);
+      loadSent(staffInfo.email, staffInfo.isTestAccount);
+    } else {
+      setPendingDossiers([]);
+      setSentDossiers([]);
     }
-  }, [staffInfo, loadButtons, loadPending]);
+  }, [staffInfo, loadButtons, loadSent]);
+
+  // Load pending dossiers whenever user qualifies as approver/admin
+  useEffect(() => {
+    if (staffInfo && canSeePendingTab) {
+      loadPending(staffInfo.email, staffInfo.isTestAccount);
+    } else {
+      setPendingDossiers([]);
+    }
+  }, [staffInfo, canSeePendingTab, loadPending]);
 
   const handleLoginSuccess = (staff: StaffInfo) => {
     setStaffInfo(staff);
+    setActiveTab('create');
+    setDemoNotice(null);
     if (staff.isFallback) {
       setIsPreviewMode(true);
     }
@@ -165,12 +220,22 @@ function AppContent() {
   const handleLogout = () => {
     setStaffInfo(null);
     setPendingDossiers([]);
+    setSentDossiers([]);
     setActiveTab('create');
+    setDemoNotice(null);
     try {
       localStorage.removeItem(SESSION_STORAGE_KEY);
     } catch {
       // ignore storage errors
     }
+  };
+
+  const handleClearDemoData = () => {
+    clearDemoTestData();
+    setPendingDossiers([]);
+    setSentDossiers([]);
+    setDemoNotice(t('clearDemoDataSuccess'));
+    window.setTimeout(() => setDemoNotice(null), 4000);
   };
 
   const handleExitMagicLink = () => {
@@ -184,18 +249,29 @@ function AppContent() {
   };
 
   const handleTabChange = (tab: TabKey) => {
-    if (tab === 'pending' && staffInfo && !staffInfo.isApprover && !staffInfo.isAdmin) {
+    if (tab === 'pending' && !canSeePendingTab) {
       return;
     }
     setActiveTab(tab);
     if (tab === 'pending' && staffInfo?.email) {
       loadPending(staffInfo.email, staffInfo.isTestAccount);
     }
+    if (tab === 'sent' && staffInfo?.email) {
+      loadSent(staffInfo.email, staffInfo.isTestAccount);
+    }
   };
 
   const handleNavigateToSearch = (maHoSo: string) => {
     setPendingSearchQuery(maHoSo);
     setActiveTab('search');
+  };
+
+  const handleRefreshWorkspace = () => {
+    if (!staffInfo) return;
+    if (canSeePendingTab) {
+      loadPending(staffInfo.email, staffInfo.isTestAccount);
+    }
+    loadSent(staffInfo.email, staffInfo.isTestAccount);
   };
 
   return (
@@ -208,7 +284,7 @@ function AppContent() {
             dossier={magicDossier}
             loading={magicLoading}
             onEnterHome={handleExitMagicLink}
-            onPrintDossier={handlePrintDossier}
+            onPrintDossier={handleOpenPdfPreview}
             onFallbackUsed={markPreviewMode}
           />
         ) : !staffInfo ? (
@@ -222,28 +298,41 @@ function AppContent() {
               activeTab={activeTab}
               onTabChange={handleTabChange}
               staffInfo={staffInfo}
+              canSeePendingTab={canSeePendingTab}
               pendingCount={pendingDossiers.length}
+              sentCount={sentDossiers.length}
+              onClearDemoData={staffInfo.isTestAccount ? handleClearDemoData : undefined}
               onLogout={handleLogout}
             />
 
             <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
+              {demoNotice && (
+                <div
+                  role="status"
+                  className="mb-5 rounded-2xl bg-amber-50/95 border border-amber-300 px-4 py-3 text-xs sm:text-sm font-semibold text-amber-950 shadow-xs"
+                >
+                  {demoNotice}
+                </div>
+              )}
+
               {activeTab === 'create' && (
                 <CreateDossierTab
                   staffInfo={staffInfo}
                   buttons={buttons}
                   buttonsLoading={buttonsLoading}
                   onNavigateToSearch={handleNavigateToSearch}
+                  onDossierCreated={handleRefreshWorkspace}
                   onFallbackUsed={markPreviewMode}
                 />
               )}
 
-              {activeTab === 'pending' && (staffInfo.isApprover || staffInfo.isAdmin) && (
+              {activeTab === 'pending' && canSeePendingTab && (
                 <PendingApprovalsTab
                   staffInfo={staffInfo}
                   dossiers={pendingDossiers}
                   loading={pendingLoading}
-                  onRefresh={() => loadPending(staffInfo.email, staffInfo.isTestAccount)}
-                  onPrintDossier={handlePrintDossier}
+                  onRefresh={handleRefreshWorkspace}
+                  onPrintDossier={handleOpenPdfPreview}
                   onFallbackUsed={markPreviewMode}
                 />
               )}
@@ -253,8 +342,18 @@ function AppContent() {
                   staffInfo={staffInfo}
                   initialQuery={pendingSearchQuery}
                   onConsumeInitialQuery={() => setPendingSearchQuery(null)}
-                  onPrintDossier={handlePrintDossier}
+                  onPrintDossier={handleOpenPdfPreview}
                   onFallbackUsed={markPreviewMode}
+                />
+              )}
+
+              {activeTab === 'sent' && (
+                <SentDossiersTab
+                  staffInfo={staffInfo}
+                  dossiers={sentDossiers}
+                  loading={sentLoading}
+                  onRefresh={() => loadSent(staffInfo.email, staffInfo.isTestAccount)}
+                  onPreviewPdf={handleOpenPdfPreview}
                 />
               )}
             </main>
@@ -292,6 +391,14 @@ function AppContent() {
         </span>
       </div>
 
+      {/* Interactive A4 PDF Preview Modal */}
+      <PdfPreviewModal
+        dossier={previewPdfDossier}
+        onClose={() => setPreviewPdfDossier(null)}
+        onDownloadPdf={handleDownloadPdf}
+      />
+
+      {/* Dedicated Print-Only A4 Sheet */}
       <DossierPrintSheet dossier={printJob?.dossier ?? null} />
     </>
   );

@@ -1,4 +1,4 @@
-export type TabKey = 'create' | 'pending' | 'search';
+export type TabKey = 'create' | 'pending' | 'search' | 'sent';
 
 export interface StaffInfo {
   email: string;
@@ -14,6 +14,7 @@ export interface StaffInfo {
   message?: string;
   isFallback?: boolean;
   isTestAccount?: boolean;
+  demoRole?: 'staff' | 'level1' | 'level2' | 'final';
   sessionDate?: string;
 }
 
