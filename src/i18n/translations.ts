@@ -17,7 +17,7 @@ export const translations = {
     // Login Screen (OTP 4-digit)
     loginTitle: 'Đăng Nhập Hệ Thống',
     loginSubtitle: 'Hệ Thống Phê Duyệt & Trình Ký Trực Tuyến',
-    step1Label: 'Bước 1 · Nhập địa chỉ Email đã đăng ký',
+    step1Label: 'Điền Email và Nhập OTP (trong mail) để đăng nhập',
     emailPlaceholder: 'ten.nhanvien@thaiviet.com.vn',
     invalidEmailError: 'Vui lòng nhập địa chỉ email nhân viên hoặc Admin hợp lệ.',
     sendOtpButton: 'Nhận Mã OTP 4 Số',
@@ -293,7 +293,7 @@ export const translations = {
     // Login Screen (OTP 4-digit)
     loginTitle: 'เข้าสู่ระบบ',
     loginSubtitle: 'ระบบอนุมัติเอกสารออนไลน์',
-    step1Label: 'ขั้นตอนที่ 1 · กรอกอีเมลที่ลงทะเบียนไว้',
+    step1Label: 'กรอกอีเมลและรหัส OTP (ในอีเมล) เพื่อเข้าสู่ระบบ',
     emailPlaceholder: 'name@thaiviet.com.vn',
     invalidEmailError: 'กรุณากรอกอีเมลพนักงานหรือผู้ดูแลระบบให้ถูกต้อง',
     sendOtpButton: 'รับรหัส OTP 4 หลัก',
