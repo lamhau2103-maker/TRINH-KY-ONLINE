@@ -296,7 +296,7 @@ export function LoginPortal({ onLoginSuccess, onFallbackUsed }: LoginPortalProps
                 />
                 <div className="relative rounded-3xl bg-gradient-to-b from-white to-sky-50/90 border border-white px-6 py-3 shadow-[0_14px_30px_-6px_rgba(14,165,233,0.28),inset_0_2px_3px_rgba(255,255,255,1),inset_0_-3px_6px_rgba(56,189,248,0.14)]">
                   <img
-                    src="/assets/aistudio/23-logo-thai-viet-corporation-removebg-preview__1__370dbc13.png"
+                    src="/logo-tvc.png"
                     alt="Thái Việt Corporation"
                     className="h-14 sm:h-16 w-auto object-contain mx-auto"
                   />

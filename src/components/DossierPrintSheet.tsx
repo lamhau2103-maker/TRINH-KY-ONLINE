@@ -5,7 +5,7 @@ interface DossierPrintSheetProps {
   dossier: PrintableDossier | null;
 }
 
-const LOGO_URL = '/assets/aistudio/23-logo-thai-viet-corporation-removebg-preview__1__370dbc13.png';
+const LOGO_URL = '/logo-tvc.png';
 
 export function EofficeSheetContent({ dossier }: { dossier: PrintableDossier }) {
   const { t } = useLanguage();
@@ -168,7 +168,7 @@ export function EofficeSheetContent({ dossier }: { dossier: PrintableDossier }) 
             {sortedSteps.map((step, idx) => (
               <tr key={`${step.capBac}-${idx}`}>
                 <td className="border border-slate-400 px-2.5 py-2 align-top font-bold text-slate-900">
-                  {step.capBac} - {t('pdfLevelLabel')} {step.level}
+                  {step.capBac}
                 </td>
                 <td className="border border-slate-400 px-2.5 py-2 align-top text-slate-900">
                   <div className="font-semibold">{step.hoTen}</div>

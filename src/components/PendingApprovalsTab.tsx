@@ -24,7 +24,9 @@ interface PendingApprovalsTabProps {
   staffInfo: StaffInfo;
   dossiers: PendingDossier[];
   loading: boolean;
+  isRefreshing?: boolean;
   onRefresh: () => void;
+  onSyncAfterDecision?: () => void;
   onPrintDossier?: (dossier: PrintableDossier) => void;
   onFallbackUsed?: () => void;
 }
@@ -33,7 +35,9 @@ export function PendingApprovalsTab({
   staffInfo,
   dossiers,
   loading,
+  isRefreshing = false,
   onRefresh,
+  onSyncAfterDecision,
   onPrintDossier,
   onFallbackUsed,
 }: PendingApprovalsTabProps) {
@@ -94,7 +98,11 @@ export function PendingApprovalsTab({
         delete next[dossier.maHoSo];
         return next;
       });
-      onRefresh();
+      if (onSyncAfterDecision) {
+        onSyncAfterDecision();
+      } else {
+        onRefresh();
+      }
     } finally {
       setSubmittingCode(null);
     }
@@ -116,11 +124,13 @@ export function PendingApprovalsTab({
         <button
           type="button"
           onClick={onRefresh}
-          disabled={loading}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-[#0F172A] bg-white/85 hover:bg-white border border-blue-100 shadow-xs transition-all self-start sm:self-auto cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+          disabled={isRefreshing || loading}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-[#0F172A] bg-white/85 hover:bg-white border border-blue-100 shadow-xs transition-all self-start sm:self-auto cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          <RefreshCw className={`w-4 h-4 text-blue-600 ${loading ? 'animate-spin' : ''}`} />
-          <span>{t('refreshButton')}</span>
+          <RefreshCw
+            className={`w-4 h-4 text-blue-600 ${isRefreshing || loading ? 'animate-spin' : ''}`}
+          />
+          <span>{isRefreshing ? t('refreshingButton') : t('refreshButton')}</span>
         </button>
       </div>
 
@@ -307,6 +317,11 @@ export function PendingApprovalsTab({
                                 <div className="font-bold text-[#0F172A]">
                                   {step.capBac} — {step.hoTen}
                                 </div>
+                                {step.email && (
+                                  <div className="text-[11px] text-slate-500 break-all">
+                                    {step.email}
+                                  </div>
+                                )}
                                 {step.thoiGian && (
                                   <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 tabular-nums">
                                     <Clock className="w-3 h-3 text-blue-600 shrink-0" />

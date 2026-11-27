@@ -2,9 +2,11 @@ import type {
   ApprovalKeyword,
   ApprovalStep,
   ApproveDossierPayload,
+  ApprovedHistoryItem,
   CreateDossierPayload,
   CreateDossierResponse,
   DossierAttachment,
+  InitialDataResponse,
   MagicLinkDossier,
   PendingDossier,
   SearchDossierResult,
@@ -219,6 +221,49 @@ const FALLBACK_STAFF_MAP: Record<string, StaffInfo> = {
 const LEGACY_FALLBACK_DOSSIERS_KEY = 'tv_esign_fallback_dossiers_v6';
 const LEGACY_DAILY_TEST_DOSSIERS_KEY = 'tv_esign_daily_test_dossiers_v1';
 const DEMO_STORAGE_PREFIX = 'TVC_DEMO_DATA_';
+const SEEN_DOCS_STORAGE_PREFIX = 'tvc_esign_seen_docs_';
+
+export function getDocReadTrackingKey(doc: {
+  maHoSo: string;
+  trangThai?: string;
+  rawTrangThai?: string;
+  logs?: unknown[];
+}): string {
+  const statusPart = doc.trangThai ?? doc.rawTrangThai ?? '';
+  const logsLen = doc.logs ? doc.logs.length : 0;
+  return `${doc.maHoSo}_${statusPart}_${logsLen}`;
+}
+
+function getSeenDocsStorageKey(userEmail: string): string {
+  return `${SEEN_DOCS_STORAGE_PREFIX}${userEmail.trim().toLowerCase()}`;
+}
+
+export function getSeenDocKeys(userEmail: string): string[] {
+  const clean = userEmail.trim();
+  if (!clean) return [];
+  try {
+    const raw = localStorage.getItem(getSeenDocsStorageKey(clean));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markDocKeyAsSeen(userEmail: string, trackingKey: string): string[] {
+  const clean = userEmail.trim();
+  if (!clean || !trackingKey) return getSeenDocKeys(clean);
+  const current = getSeenDocKeys(clean);
+  if (current.includes(trackingKey)) return current;
+  const next = [...current, trackingKey];
+  try {
+    localStorage.setItem(getSeenDocsStorageKey(clean), JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
 
 export function getDemoStorageKey(): string {
   return `${DEMO_STORAGE_PREFIX}${getTodayDateKey()}`;
@@ -664,17 +709,19 @@ export function normalizeStepStatus(rawStatus: string): StepStatus {
 function normalizeStep(item: AnyRecord, index: number): ApprovalStep {
   const capBac =
     getStr(item, ['role', 'capBac', 'CapBac', 'cap', 'Cap', 'keyword', 'Keyword', 'chucVu']) ||
-    `Cấp ${index + 1}`;
-  const keyword = getStr(item, ['keyword', 'Keyword', 'capBac', 'CapBac', 'role']);
+    'Bộ phận phê duyệt';
+  const keyword = getStr(item, ['keyword', 'Keyword', 'role', 'capBac', 'CapBac']);
   const hoTen =
     getStr(item, ['name', 'hoTen', 'HoTen', 'ten', 'nguoiDuyet', 'NguoiDuyet', 'approver']) ||
     'Chưa xác định';
-  const email = getStr(item, ['email', 'Email', 'emailNguoiDuyet']);
+  const email = getStr(item, ['email', 'Email', 'emailNguoiDuyet', 'nguoiDuyetEmail']);
   const trangThaiText =
-    getStr(item, ['trangThai', 'TrangThai', 'status', 'ketQua', 'KetQua', 'state']) || 'Chưa tới lượt';
+    getStr(item, ['trangThai', 'TrangThai', 'status', 'ketQua', 'KetQua', 'state', 'decision']) ||
+    'Chưa tới lượt';
   const thoiGian = getStr(item, [
     'approvedAt',
     'ApprovedAt',
+    'decisionTime',
     'ngayGioDuyet',
     'thoiGian',
     'ThoiGian',
@@ -721,7 +768,7 @@ function parseStepsField(rawSteps: unknown): ApprovalStep[] {
       .map((line) => line.trim())
       .filter(Boolean)
       .map((line, idx) => ({
-        capBac: `Cấp ${idx + 1}`,
+        capBac: 'Bộ phận phê duyệt',
         level: idx + 1,
         hoTen: line,
         trangThaiText: 'Đã duyệt',
@@ -1140,6 +1187,29 @@ export async function fetchMagicLinkDossier(
   }
 }
 
+function mapApprovalButtonsList(items: AnyRecord[]): ApprovalKeyword[] {
+  return items
+    .map((item): ApprovalKeyword | null => {
+      const keyword = getStr(item, ['keyword', 'Keyword', 'key', 'ma', 'role', 'capBac', 'code']);
+      if (!keyword) return null;
+      const hoTen = getStr(item, ['hoTen', 'HoTen', 'ten', 'name', 'fullName']) || keyword;
+      const email = getStr(item, ['email', 'Email', 'mail']);
+      const chucVu = getStr(item, ['chucVu', 'ChucVu', 'role', 'phongBan', 'title']);
+      const levelRaw = item.level ?? item.Level ?? item.cap ?? item.capBac ?? item.thuTu ?? 99;
+      const parsedLevel = Number(levelRaw);
+
+      return {
+        keyword,
+        hoTen,
+        email,
+        level: Number.isFinite(parsedLevel) ? parsedLevel : 99,
+        chucVu: chucVu || undefined,
+      };
+    })
+    .filter((item): item is ApprovalKeyword => item !== null)
+    .sort((a, b) => a.level - b.level || a.keyword.localeCompare(b.keyword));
+}
+
 export async function getApprovalButtons(): Promise<{
   buttons: ApprovalKeyword[];
   isFallback: boolean;
@@ -1147,28 +1217,8 @@ export async function getApprovalButtons(): Promise<{
   try {
     const raw = await fetchGasGet({ action: 'getButtons' });
     const unwrapped = unwrapPayload(raw);
-    const items = extractArray(unwrapped, ['buttons', 'keywords', 'list', 'items', 'data']);
-
-    const mapped = items
-      .map((item): ApprovalKeyword | null => {
-        const keyword = getStr(item, ['keyword', 'Keyword', 'key', 'ma', 'capBac', 'code']);
-        if (!keyword) return null;
-        const hoTen = getStr(item, ['hoTen', 'HoTen', 'ten', 'name', 'fullName']) || keyword;
-        const email = getStr(item, ['email', 'Email', 'mail']);
-        const chucVu = getStr(item, ['chucVu', 'ChucVu', 'role', 'phongBan', 'title']);
-        const levelRaw = item.level ?? item.Level ?? item.cap ?? item.capBac ?? item.thuTu ?? 99;
-        const parsedLevel = Number(levelRaw);
-
-        return {
-          keyword,
-          hoTen,
-          email,
-          level: Number.isFinite(parsedLevel) ? parsedLevel : 99,
-          chucVu: chucVu || undefined,
-        };
-      })
-      .filter((item): item is ApprovalKeyword => item !== null)
-      .sort((a, b) => a.level - b.level || a.keyword.localeCompare(b.keyword));
+    const items = extractArray(unwrapped, ['buttons', 'approvers', 'keywords', 'list', 'items', 'data']);
+    const mapped = mapApprovalButtonsList(items);
 
     if (mapped.length > 0) {
       return { buttons: mapped, isFallback: false };
@@ -1186,8 +1236,24 @@ export async function createDossier(
   options?: { isTestAccount?: boolean },
 ): Promise<CreateDossierResponse> {
   const uploadedFiles = payload.files || [];
+  const buttonMap = new Map(availableButtons.map((b) => [b.keyword, b]));
 
-  // Official production accounts submit 100% directly to Google Apps Script V8.2 (submitDoc)
+  const approversPayload =
+    payload.approvers && payload.approvers.length > 0
+      ? payload.approvers
+      : payload.selectedKeywords.map((kw, idx) => {
+          const info = buttonMap.get(kw);
+          return {
+            keyword: kw,
+            role: kw,
+            hoTen: info?.hoTen || kw,
+            email: info?.email || '',
+            chucVu: info?.chucVu,
+            level: info?.level ?? idx + 1,
+          };
+        });
+
+  // Official production accounts submit 100% directly to Google Apps Script (submitDoc)
   if (!options?.isTestAccount) {
     try {
       const hasFiles = uploadedFiles.length > 0;
@@ -1196,6 +1262,7 @@ export async function createDossier(
           action: 'submitDoc',
           emailGui: payload.emailGui.trim(),
           selectedKeywords: payload.selectedKeywords,
+          approvers: approversPayload,
           ccKeywords: payload.ccKeywords,
           tieuDe: payload.tieuDe.trim(),
           maDonVi: (payload.maDonVi || '').trim(),
@@ -1253,20 +1320,20 @@ export async function createDossier(
   const rand = Math.floor(100 + Math.random() * 900);
   const generatedCode = `TVC-${datePart}-${rand}`;
 
-  const buttonMap = new Map(availableButtons.map((b) => [b.keyword, b]));
-  const approvers = payload.selectedKeywords
-    .map((kw, idx) => {
-      const info = buttonMap.get(kw);
-      return {
-        kw,
-        level: info?.level ?? idx + 1,
-        hoTen: info?.hoTen || kw,
-        email: info?.email,
-      };
-    })
+  const approvers = [...approversPayload]
+    .map((item) => ({
+      kw: item.keyword || item.role,
+      level: item.level,
+      hoTen: item.hoTen,
+      email: item.email,
+    }))
     .sort((a, b) => a.level - b.level || a.kw.localeCompare(b.kw));
 
   const minLevel = approvers[0]?.level ?? 1;
+  const firstApproverNames = approvers
+    .filter((a) => a.level === minLevel)
+    .map((a) => a.kw)
+    .join(', ');
 
   const timeline: ApprovalStep[] = approvers.map((item) => {
     const isFirstStage = item.level === minLevel;
@@ -1308,10 +1375,12 @@ export async function createDossier(
     maDonVi: cleanUnitCode || undefined,
     donViNguon: payload.donViNguon || 'Nội bộ Thái Việt',
     ngayGui: formatNowVi(),
-    rawTrangThai: 'DANG_CHO',
-    trangThaiText: `Đang chờ Level ${minLevel} duyệt`,
+    trangThai: 'DANG_DUYET',
+    rawTrangThai: 'DANG_DUYET',
+    trangThaiText: firstApproverNames ? `Đang chờ ${firstApproverNames} duyệt` : 'Đang trình ký',
     overallStatus: 'pending',
     ccList: ccDisplay,
+    logs: [],
     timeline,
   };
 
@@ -1323,6 +1392,99 @@ export async function createDossier(
     maHoSo: generatedCode,
     message: 'Hồ sơ thử nghiệm đã được tạo (tự động xóa cuối ngày).',
     usedFallback: true,
+  };
+}
+
+function mapPendingDossierRecord(item: AnyRecord, idx: number): PendingDossier {
+  const maHoSo =
+    getStr(item, ['maHoSo', 'MaHoSo', 'ma_ho_so', 'id', 'code']) || `HS-${idx + 1}`;
+  const tieuDe =
+    getStr(item, ['tieuDe', 'TieuDe', 'title', 'subject']) || 'Tờ trình không có tiêu đề';
+  const noiDung = getStr(item, ['noiDung', 'NoiDung', 'content', 'description', 'chiTiet']);
+  const linkFile = getStr(item, [
+    'linkFile',
+    'LinkFile',
+    'fileLink',
+    'link',
+    'attachment',
+    'taiLieu',
+  ]);
+  const rawAttachments = item.attachments ?? item.Attachments ?? item.files ?? item.chungTu;
+  const attachments = parseAttachmentsField(rawAttachments, linkFile);
+  const emailGui = getStr(item, [
+    'nguoiTrinhEmail',
+    'emailGui',
+    'EmailGui',
+    'nguoiGuiEmail',
+    'senderEmail',
+    'email',
+  ]);
+  const nguoiGui = getStr(item, [
+    'nguoiTrinhTen',
+    'nguoiGui',
+    'NguoiGui',
+    'tenNguoiGui',
+    'hoTenNguoiGui',
+    'senderName',
+  ]);
+  const khoi = getStr(item, ['khoi', 'Khoi', 'khoiNguon']);
+  const phongBan = getStr(item, [
+    'phongBan',
+    'PhongBan',
+    'donVi',
+    'DonVi',
+    'donViNguon',
+    'department',
+  ]);
+  const maDonVi = getStr(item, ['maDonVi', 'MaDonVi', 'maTrai', 'maBoPhan', 'unitCode']);
+  const donViNguon =
+    [khoi, phongBan].filter(Boolean).join(' - ') ||
+    getStr(item, ['donViNguon', 'donVi', 'DonVi', 'phongBan']) ||
+    'Nội bộ Thái Việt';
+  const ngayGui = getStr(item, [
+    'thoiGianTao',
+    'ngayGui',
+    'NgayGui',
+    'ngayTao',
+    'createdAt',
+    'timestamp',
+    'thoiGian',
+  ]);
+  const capHienTai = getStr(item, ['capHienTai', 'CapHienTai', 'currentStep', 'keyword']);
+  const rawTrangThai = getStr(item, ['trangThai', 'TrangThai', 'status']);
+
+  const rawHistory =
+    item.lichSu ??
+    item.LichSu ??
+    item.history ??
+    item.steps ??
+    item.capTruoc ??
+    item.timeline ??
+    item.logs ??
+    item.approvalHistory;
+
+  const rawCc = item.ccList ?? item.cc ?? item.ccKeywords ?? item.nguoiNhanCC;
+  const lichSu = parseStepsField(rawHistory);
+
+  return {
+    maHoSo,
+    tieuDe,
+    noiDung,
+    linkFile: linkFile || undefined,
+    attachments,
+    emailGui,
+    nguoiGui: nguoiGui || undefined,
+    khoi: khoi || undefined,
+    phongBan: phongBan || undefined,
+    donVi: phongBan || undefined,
+    maDonVi: maDonVi || undefined,
+    donViNguon,
+    ngayGui: ngayGui || undefined,
+    capHienTai: capHienTai || undefined,
+    rawTrangThai: rawTrangThai || undefined,
+    overallStatus: rawTrangThai ? normalizeStepStatus(rawTrangThai) : undefined,
+    ccList: parseCcField(rawCc),
+    lichSu,
   };
 }
 
@@ -1388,101 +1550,9 @@ export async function getPendingDossiers(
       email: cleanEmail,
     });
     const unwrapped = unwrapPayload(raw);
-    const items = extractArray(unwrapped, ['pending', 'hoSo', 'dossiers', 'list', 'items', 'data']);
+    const items = extractArray(unwrapped, ['pendingDocs', 'pending', 'hoSo', 'dossiers', 'list', 'items', 'data']);
 
-    const mapped = items.map((item, idx): PendingDossier => {
-      const maHoSo =
-        getStr(item, ['maHoSo', 'MaHoSo', 'ma_ho_so', 'id', 'code']) || `HS-${idx + 1}`;
-      const tieuDe =
-        getStr(item, ['tieuDe', 'TieuDe', 'title', 'subject']) || 'Tờ trình không có tiêu đề';
-      const noiDung = getStr(item, ['noiDung', 'NoiDung', 'content', 'description', 'chiTiet']);
-      const linkFile = getStr(item, [
-        'linkFile',
-        'LinkFile',
-        'fileLink',
-        'link',
-        'attachment',
-        'taiLieu',
-      ]);
-      const rawAttachments = item.attachments ?? item.Attachments ?? item.files ?? item.chungTu;
-      const attachments = parseAttachmentsField(rawAttachments, linkFile);
-      const emailGui = getStr(item, [
-        'nguoiTrinhEmail',
-        'emailGui',
-        'EmailGui',
-        'nguoiGuiEmail',
-        'senderEmail',
-        'email',
-      ]);
-      const nguoiGui = getStr(item, [
-        'nguoiTrinhTen',
-        'nguoiGui',
-        'NguoiGui',
-        'tenNguoiGui',
-        'hoTenNguoiGui',
-        'senderName',
-      ]);
-      const khoi = getStr(item, ['khoi', 'Khoi', 'khoiNguon']);
-      const phongBan = getStr(item, [
-        'phongBan',
-        'PhongBan',
-        'donVi',
-        'DonVi',
-        'donViNguon',
-        'department',
-      ]);
-      const maDonVi = getStr(item, ['maDonVi', 'MaDonVi', 'maTrai', 'maBoPhan', 'unitCode']);
-      const donViNguon =
-        [khoi, phongBan].filter(Boolean).join(' - ') ||
-        getStr(item, ['donViNguon', 'donVi', 'DonVi', 'phongBan']) ||
-        'Nội bộ Thái Việt';
-      const ngayGui = getStr(item, [
-        'thoiGianTao',
-        'ngayGui',
-        'NgayGui',
-        'ngayTao',
-        'createdAt',
-        'timestamp',
-        'thoiGian',
-      ]);
-      const capHienTai = getStr(item, ['capHienTai', 'CapHienTai', 'currentStep', 'keyword']);
-      const rawTrangThai = getStr(item, ['trangThai', 'TrangThai', 'status']);
-
-      const rawHistory =
-        item.lichSu ??
-        item.LichSu ??
-        item.history ??
-        item.steps ??
-        item.capTruoc ??
-        item.timeline ??
-        item.approvalHistory;
-
-      const rawCc = item.ccList ?? item.cc ?? item.ccKeywords ?? item.nguoiNhanCC;
-      const lichSu = parseStepsField(rawHistory);
-
-      return {
-        maHoSo,
-        tieuDe,
-        noiDung,
-        linkFile: linkFile || undefined,
-        attachments,
-        emailGui,
-        nguoiGui: nguoiGui || undefined,
-        khoi: khoi || undefined,
-        phongBan: phongBan || undefined,
-        donVi: phongBan || undefined,
-        maDonVi: maDonVi || undefined,
-        donViNguon,
-        ngayGui: ngayGui || undefined,
-        capHienTai: capHienTai || undefined,
-        rawTrangThai: rawTrangThai || undefined,
-        overallStatus: rawTrangThai ? normalizeStepStatus(rawTrangThai) : undefined,
-        ccList: parseCcField(rawCc),
-        lichSu,
-      };
-    });
-
-    return { dossiers: mapped, isFallback: false };
+    return { dossiers: items.map(mapPendingDossierRecord), isFallback: false };
   } catch {
     // Official login shows empty data when no live records or unreachable (no fake mock dossiers)
     return { dossiers: [], isFallback: false };
@@ -1565,11 +1635,17 @@ export async function approveDossier(
 
     const nextPending = nextTimeline.filter((s) => s.status === 'pending');
     const allApproved = nextTimeline.every((s) => s.status === 'approved');
+    const nextTrangThai = !isApprove ? 'TU_CHOI' : allApproved ? 'HOAN_TAT' : 'DANG_DUYET';
+    const nextLogs = nextTimeline.filter(
+      (s) => s.status === 'approved' || s.status === 'rejected',
+    );
 
     return {
       ...dossier,
       timeline: nextTimeline,
-      rawTrangThai: !isApprove ? 'TU_CHOI' : allApproved ? 'HOAN_TAT' : 'DANG_CHO',
+      logs: nextLogs,
+      trangThai: nextTrangThai,
+      rawTrangThai: nextTrangThai,
       overallStatus: !isApprove
         ? ('rejected' as StepStatus)
         : allApproved
@@ -1717,7 +1793,10 @@ function mapSearchDossierRecord(item: AnyRecord, idx: number): SearchDossierResu
   const khoi = getStr(item, ['khoi', 'Khoi']);
   const phongBan = getStr(item, ['phongBan', 'PhongBan', 'donVi', 'DonVi', 'donViNguon']);
   const maDonVi = getStr(item, ['maDonVi', 'MaDonVi', 'maTrai', 'maBoPhan', 'unitCode']);
-  const donViNguon = [khoi, phongBan].filter(Boolean).join(' - ') || undefined;
+  const donViNguon =
+    [khoi, phongBan].filter(Boolean).join(' - ') ||
+    getStr(item, ['donViNguon']) ||
+    undefined;
   const ngayGui = getStr(item, [
     'thoiGianTao',
     'ngayGui',
@@ -1727,26 +1806,37 @@ function mapSearchDossierRecord(item: AnyRecord, idx: number): SearchDossierResu
     'timestamp',
   ]);
 
+  const rawLogs = item.logs ?? item.Logs;
+  const parsedLogs = Array.isArray(rawLogs) ? parseStepsField(rawLogs) : undefined;
+
   const rawTimeline =
     item.timeline ??
     item.Timeline ??
+    item.approvers ??
     item.steps ??
     item.loTrinh ??
     item.LoTrinh ??
     item.lichSu ??
     item.LichSu ??
-    item.capDuyet;
+    item.capDuyet ??
+    rawLogs;
 
   const timeline = parseStepsField(rawTimeline);
+  const effectiveLogs =
+    parsedLogs !== undefined
+      ? parsedLogs
+      : timeline.filter((s) => s.status === 'approved' || s.status === 'rejected');
+
   const rawCc = item.ccList ?? item.cc ?? item.ccKeywords ?? item.nguoiNhanCC;
 
+  const explicitTrangThai = getStr(item, ['trangThai', 'TrangThai', 'status', 'ketQua', 'KetQua']);
   const rawStatus =
-    getStr(item, ['trangThai', 'TrangThai', 'status', 'ketQua', 'KetQua']) ||
+    explicitTrangThai ||
     (timeline.some((s) => s.status === 'rejected')
-      ? 'Từ chối'
+      ? 'TU_CHOI'
       : timeline.length > 0 && timeline.every((s) => s.status === 'approved')
         ? 'HOAN_TAT'
-        : 'Đang trình ký');
+        : 'DANG_DUYET');
 
   return {
     maHoSo,
@@ -1761,11 +1851,110 @@ function mapSearchDossierRecord(item: AnyRecord, idx: number): SearchDossierResu
     maDonVi: maDonVi || undefined,
     donViNguon,
     ngayGui: ngayGui || undefined,
+    trangThai: explicitTrangThai || rawStatus,
     rawTrangThai: rawStatus,
     trangThaiText: rawStatus === 'HOAN_TAT' ? 'Hoàn tất phê duyệt' : rawStatus,
     overallStatus: normalizeStepStatus(rawStatus),
     ccList: parseCcField(rawCc),
+    logs: effectiveLogs,
     timeline,
+  };
+}
+
+function mapApprovedHistoryRecord(item: AnyRecord, idx: number): ApprovedHistoryItem {
+  const maHoSo =
+    getStr(item, ['maHoSo', 'MaHoSo', 'ma_ho_so', 'id', 'code']) || `HS-${idx + 1}`;
+  const tieuDe = getStr(item, ['tieuDe', 'TieuDe', 'title', 'subject']) || 'Tờ trình trình ký';
+  const noiDung = getStr(item, ['noiDung', 'NoiDung', 'content', 'description']);
+  const linkFile = getStr(item, ['linkFile', 'LinkFile', 'fileLink', 'link', 'attachment']);
+  const rawAttachments = item.attachments ?? item.Attachments ?? item.files ?? item.chungTu;
+  const attachments = parseAttachmentsField(rawAttachments, linkFile);
+  const nguoiTrinhEmail = getStr(item, [
+    'nguoiTrinhEmail',
+    'emailGui',
+    'EmailGui',
+    'senderEmail',
+  ]);
+  const nguoiTrinhTen = getStr(item, [
+    'nguoiTrinhTen',
+    'nguoiGui',
+    'NguoiGui',
+    'tenNguoiGui',
+    'hoTen',
+  ]);
+  const khoi = getStr(item, ['khoi', 'Khoi']);
+  const phongBan = getStr(item, ['phongBan', 'PhongBan', 'donVi', 'DonVi', 'donViNguon']);
+  const maDonVi = getStr(item, ['maDonVi', 'MaDonVi', 'maTrai', 'maBoPhan', 'unitCode']);
+  const donViNguon =
+    [khoi, phongBan].filter(Boolean).join(' - ') ||
+    getStr(item, ['donViNguon']) ||
+    undefined;
+  const ngayGui = getStr(item, [
+    'thoiGianTao',
+    'ngayGui',
+    'NgayGui',
+    'ngayTao',
+    'createdAt',
+  ]);
+
+  const rawDecision = getStr(item, [
+    'myDecision',
+    'decision',
+    'ketQua',
+    'myStatus',
+    'status',
+  ]).toUpperCase();
+  const isRejectedDecision =
+    rawDecision.includes('REJECT') ||
+    rawDecision.includes('TU_CHOI') ||
+    rawDecision.includes('TU CHOI') ||
+    rawDecision.includes('KHONG');
+
+  const myDecisionTime = getStr(item, [
+    'myDecisionTime',
+    'approvedAt',
+    'decisionTime',
+    'thoiGian',
+    'updatedAt',
+  ]);
+  const myNote = getStr(item, ['myNote', 'note', 'ghiChu', 'comment', 'lyDo']);
+  const trangThaiRaw =
+    getStr(item, ['trangThai', 'TrangThai', 'overallStatus', 'docStatus']) || 'DANG_DUYET';
+
+  const rawLogs = item.logs ?? item.Logs;
+  const rawTimeline =
+    item.timeline ??
+    item.Timeline ??
+    item.approvers ??
+    item.steps ??
+    item.lichSu ??
+    item.LichSu ??
+    rawLogs;
+  const timeline = parseStepsField(rawTimeline);
+  const logs = Array.isArray(rawLogs) ? parseStepsField(rawLogs) : undefined;
+  const rawCc = item.ccList ?? item.cc ?? item.ccKeywords ?? item.nguoiNhanCC;
+
+  return {
+    maHoSo,
+    tieuDe,
+    noiDung: noiDung || undefined,
+    nguoiTrinhTen: nguoiTrinhTen || undefined,
+    nguoiTrinhEmail: nguoiTrinhEmail || undefined,
+    khoi: khoi || undefined,
+    donVi: phongBan || undefined,
+    donViNguon,
+    maDonVi: maDonVi || undefined,
+    ngayGui: ngayGui || undefined,
+    myDecision: isRejectedDecision ? 'REJECTED' : 'APPROVED',
+    myDecisionTime: myDecisionTime || undefined,
+    myNote: myNote || undefined,
+    trangThai: trangThaiRaw,
+    rawTrangThai: trangThaiRaw,
+    linkFile: linkFile || undefined,
+    attachments,
+    ccList: parseCcField(rawCc),
+    logs,
+    timeline: timeline.length > 0 ? timeline : undefined,
   };
 }
 
@@ -1782,7 +1971,15 @@ export async function getSentDossiers(
 
   if (options?.isTestAccount) {
     const store = readTestStore();
-    const mine = store.filter((d) => (d.emailGui || '').trim().toLowerCase() === lowerEmail);
+    const mine = store
+      .filter((d) => (d.emailGui || '').trim().toLowerCase() === lowerEmail)
+      .map((d) => ({
+        ...d,
+        trangThai: d.trangThai || d.rawTrangThai || 'DANG_DUYET',
+        logs:
+          d.logs ||
+          d.timeline.filter((s) => s.status === 'approved' || s.status === 'rejected'),
+      }));
     return { dossiers: mine, isFallback: true };
   }
 
@@ -1795,7 +1992,7 @@ export async function getSentDossiers(
       const unwrapped = unwrapPayload(raw);
       const arr = Array.isArray(unwrapped)
         ? unwrapped.filter(isRecord)
-        : extractArray(unwrapped, ['sent', 'results', 'hoSo', 'dossiers', 'list', 'items', 'data']);
+        : extractArray(unwrapped, ['myDocs', 'sent', 'results', 'hoSo', 'dossiers', 'list', 'items', 'data']);
       if (arr.length > 0 || Array.isArray(unwrapped)) {
         return {
           dossiers: arr.map(mapSearchDossierRecord),
@@ -1808,4 +2005,156 @@ export async function getSentDossiers(
   }
 
   return { dossiers: [], isFallback: false };
+}
+
+export async function getInitialData(
+  userEmail: string,
+  options?: { isTestAccount?: boolean; fallbackIsApprover?: boolean },
+): Promise<InitialDataResponse> {
+  const cleanEmail = userEmail.trim();
+  const lowerEmail = cleanEmail.toLowerCase();
+
+  if (options?.isTestAccount) {
+    const store = readTestStore();
+    const isAdmin = isAdminEmail(lowerEmail);
+    const pendingRes = await getPendingDossiers(cleanEmail, { isTestAccount: true });
+    const myDocsRes = await getSentDossiers(cleanEmail, { isTestAccount: true });
+
+    const approvedHistory: ApprovedHistoryItem[] = [];
+    for (const d of store) {
+      const mySteps = isAdmin
+        ? d.timeline.filter((s) => s.status === 'approved' || s.status === 'rejected')
+        : d.timeline.filter(
+            (s) =>
+              (s.email || '').trim().toLowerCase() === lowerEmail &&
+              (s.status === 'approved' || s.status === 'rejected'),
+          );
+      if (mySteps.length === 0) continue;
+      const actedStep = mySteps[mySteps.length - 1];
+      const normalizedOverall = d.timeline.some((s) => s.status === 'rejected')
+        ? 'TU_CHOI'
+        : d.timeline.length > 0 && d.timeline.every((s) => s.status === 'approved')
+          ? 'HOAN_TAT'
+          : 'DANG_DUYET';
+
+      approvedHistory.push({
+        maHoSo: d.maHoSo,
+        tieuDe: d.tieuDe,
+        noiDung: d.noiDung,
+        nguoiTrinhTen: d.nguoiGui,
+        nguoiTrinhEmail: d.emailGui,
+        khoi: d.khoi,
+        donVi: d.donVi,
+        donViNguon: d.donViNguon,
+        maDonVi: d.maDonVi,
+        ngayGui: d.ngayGui,
+        myDecision: actedStep.status === 'rejected' ? 'REJECTED' : 'APPROVED',
+        myDecisionTime: actedStep.thoiGian,
+        myNote: actedStep.ghiChu,
+        trangThai: normalizedOverall,
+        rawTrangThai: normalizedOverall,
+        linkFile: d.linkFile,
+        attachments: d.attachments,
+        ccList: d.ccList,
+        logs: d.logs || d.timeline.filter((s) => s.status === 'approved' || s.status === 'rejected'),
+        timeline: d.timeline,
+      });
+    }
+
+    const isApp =
+      Boolean(options?.fallbackIsApprover) ||
+      isAdmin ||
+      FALLBACK_BUTTONS.some((b) => b.email.toLowerCase() === lowerEmail);
+
+    return {
+      buttons: FALLBACK_BUTTONS,
+      isApprover: isApp,
+      hasExplicitIsApprover: true,
+      pendingDocs: pendingRes.dossiers,
+      myDocs: myDocsRes.dossiers,
+      approvedHistory,
+      isFallback: true,
+    };
+  }
+
+  try {
+    const raw = await fetchGasGet({
+      action: 'getInitialData',
+      email: cleanEmail,
+      _t: String(Date.now()),
+    });
+    const unwrapped = unwrapPayload(raw);
+    const record = isRecord(unwrapped) ? unwrapped : isRecord(raw) ? raw : {};
+
+    const rawButtons = extractArray(record, [
+      'buttons',
+      'approvers',
+      'keywords',
+      'danhSachCapDuyet',
+      'capDuyet',
+    ]);
+    let buttons = mapApprovalButtonsList(rawButtons);
+    if (buttons.length === 0) {
+      const btnRes = await getApprovalButtons();
+      buttons = btnRes.buttons;
+    }
+
+    const explicitApprover = getBool(record, ['isApprover', 'coQuyenDuyet', 'approver']);
+    const derivedApprover =
+      explicitApprover ??
+      (isAdminEmail(lowerEmail) ||
+        Boolean(options?.fallbackIsApprover) ||
+        buttons.some((b) => b.email && b.email.trim().toLowerCase() === lowerEmail));
+
+    const rawPending = extractArray(record, [
+      'pendingForMe',
+      'pendingDocs',
+      'pending',
+      'hoSoChoDuyet',
+      'dossiers',
+    ]);
+    const rawMyDocs = extractArray(record, [
+      'myDocs',
+      'sentDocs',
+      'sent',
+      'hoSoDaGui',
+    ]);
+    const rawHistory = extractArray(record, [
+      'approvedHistory',
+      'history',
+      'lichSuDaDuyet',
+      'lichSuPheDuyet',
+    ]);
+
+    return {
+      buttons,
+      isApprover: derivedApprover,
+      hasExplicitIsApprover: explicitApprover !== undefined,
+      pendingDocs: rawPending.map(mapPendingDossierRecord),
+      myDocs: rawMyDocs.map(mapSearchDossierRecord),
+      approvedHistory: rawHistory.map(mapApprovedHistoryRecord),
+      isFallback: false,
+    };
+  } catch {
+    const [btnRes, pendingRes, sentRes] = await Promise.all([
+      getApprovalButtons(),
+      getPendingDossiers(cleanEmail, { isTestAccount: false }),
+      getSentDossiers(cleanEmail, { isTestAccount: false }),
+    ]);
+
+    const derivedApprover =
+      isAdminEmail(lowerEmail) ||
+      Boolean(options?.fallbackIsApprover) ||
+      btnRes.buttons.some((b) => b.email && b.email.trim().toLowerCase() === lowerEmail);
+
+    return {
+      buttons: btnRes.buttons,
+      isApprover: derivedApprover,
+      hasExplicitIsApprover: false,
+      pendingDocs: pendingRes.dossiers,
+      myDocs: sentRes.dossiers,
+      approvedHistory: [],
+      isFallback: btnRes.isFallback,
+    };
+  }
 }

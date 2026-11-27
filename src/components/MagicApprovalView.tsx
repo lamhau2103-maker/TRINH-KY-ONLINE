@@ -10,7 +10,6 @@ import {
   Loader2,
   Mail,
   MessageSquareText,
-  ShieldCheck,
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react';
@@ -136,8 +135,12 @@ export function MagicApprovalView({
             {/* Header Banner */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-sky-100">
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center shadow-[0_8px_20px_rgba(37,99,235,0.28)] shrink-0">
-                  <ShieldCheck className="w-6 h-6 text-white" />
+                <div className="h-11 px-2.5 rounded-2xl bg-white/95 border border-sky-100/90 flex items-center justify-center shadow-[0_6px_18px_rgba(14,165,233,0.14)] shrink-0">
+                  <img
+                    src="/logo-tvc.png"
+                    alt="Thái Việt Corporation"
+                    className="h-9 sm:h-10 w-auto object-contain"
+                  />
                 </div>
                 <div>
                   <div className="text-xs font-extrabold uppercase tracking-wider text-blue-600">
@@ -277,6 +280,11 @@ export function MagicApprovalView({
                             <div className="font-bold text-[#0F172A]">
                               {step.capBac} — {step.hoTen}
                             </div>
+                            {step.email && (
+                              <div className="text-[11px] text-slate-500 break-all">
+                                {step.email}
+                              </div>
+                            )}
                             {step.thoiGian && (
                               <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 tabular-nums">
                                 <Clock className="w-3 h-3 text-blue-600 shrink-0" />

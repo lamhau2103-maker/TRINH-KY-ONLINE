@@ -13,6 +13,7 @@ interface ApproverMultiSelectProps {
   disabledKeywords?: string[];
   disabledReason?: string;
   tagTone?: 'blue' | 'slate';
+  openDirection?: 'down' | 'up';
   onChange: (nextSelected: string[]) => void;
 }
 
@@ -26,6 +27,7 @@ export function ApproverMultiSelect({
   disabledKeywords = [],
   disabledReason,
   tagTone = 'blue',
+  openDirection = 'down',
   onChange,
 }: ApproverMultiSelectProps) {
   const { t } = useLanguage();
@@ -68,8 +70,7 @@ export function ApproverMultiSelect({
         opt.keyword.toLowerCase().includes(q) ||
         opt.hoTen.toLowerCase().includes(q) ||
         (opt.chucVu || '').toLowerCase().includes(q) ||
-        `lv.${opt.level}`.includes(q) ||
-        `lv ${opt.level}`.includes(q),
+        (opt.email || '').toLowerCase().includes(q),
     );
   }, [options, search]);
 
@@ -105,10 +106,10 @@ export function ApproverMultiSelect({
             setOpen((prev) => !prev);
           }
         }}
-        className={`min-h-[54px] w-full px-3.5 py-2.5 rounded-2xl bg-white/85 border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+        className={`min-h-[46px] w-full px-3 py-2 rounded-2xl bg-white/90 border transition-all cursor-pointer flex items-center justify-between gap-2 ${
           open
             ? 'border-blue-500 ring-4 ring-blue-500/15 bg-white'
-            : 'border-blue-100 hover:border-blue-300'
+            : 'border-blue-200/80 hover:border-blue-300'
         }`}
       >
         <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
@@ -127,9 +128,9 @@ export function ApproverMultiSelect({
                   }`}
                 >
                   <span>{kw}</span>
-                  {item && (
-                    <span className="text-[10px] opacity-70 tabular-nums">
-                      Lv.{item.level}
+                  {item && item.hoTen && item.hoTen !== kw && (
+                    <span className="text-[11px] font-medium opacity-80 truncate max-w-[140px]">
+                      · {item.hoTen}
                     </span>
                   )}
                   <button
@@ -154,7 +155,11 @@ export function ApproverMultiSelect({
       </div>
 
       {open && (
-        <div className="absolute left-0 right-0 z-50 mt-1.5 rounded-2xl bg-white/95 backdrop-blur-2xl border border-blue-200 shadow-[0_20px_50px_rgba(14,165,233,0.22)] overflow-hidden">
+        <div
+          className={`absolute left-0 right-0 z-50 rounded-2xl bg-white/95 backdrop-blur-2xl border border-blue-200 shadow-[0_20px_50px_rgba(14,165,233,0.22)] overflow-hidden ${
+            openDirection === 'up' ? 'bottom-full mb-1.5' : 'mt-1.5'
+          }`}
+        >
           <div className="p-2.5 border-b border-slate-100 bg-sky-50/50">
             <div className="relative">
               <Search className="w-4 h-4 text-blue-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -205,7 +210,7 @@ export function ApproverMultiSelect({
                       </span>
 
                       <div className="min-w-0 leading-relaxed">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span className="text-xs sm:text-sm font-bold text-[#0F172A]">
                             {opt.keyword}
                           </span>
@@ -215,8 +220,13 @@ export function ApproverMultiSelect({
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-slate-600 truncate">
+                        <div className="text-xs text-slate-700 font-medium truncate">
                           {opt.hoTen}
+                          {opt.email && (
+                            <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                              ({opt.email})
+                            </span>
+                          )}
                           {isDisabled && (
                             <span className="ml-2 text-[11px] font-medium text-blue-600">
                               ({resolvedDisabledReason})
@@ -225,16 +235,6 @@ export function ApproverMultiSelect({
                         </div>
                       </div>
                     </div>
-
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums shrink-0 ${
-                        isChecked
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-sky-100/80 text-[#1E3A8A]'
-                      }`}
-                    >
-                      Lv.{opt.level}
-                    </span>
                   </button>
                 );
               })

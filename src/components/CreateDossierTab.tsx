@@ -1,17 +1,16 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  ArrowDown,
-  Building2,
+  Check,
   CheckCircle2,
   Copy,
   FileText,
   GitFork,
-  Hash,
   Image as ImageIcon,
   Loader2,
   Lock,
   RotateCcw,
+  Search,
   Send,
   Sparkles,
   UploadCloud,
@@ -123,6 +122,9 @@ export function CreateDossierTab({
   const [createdMessage, setCreatedMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const [approverSearch, setApproverSearch] = useState('');
+  const [approverGroupFilter, setApproverGroupFilter] = useState<'all' | 'farm_region' | 'dept_exec'>('all');
+
   const handleToChange = (nextTo: string[]) => {
     setSelectedTo(nextTo);
     setValidationMsg(null);
@@ -130,46 +132,44 @@ export function CreateDossierTab({
     setSelectedCc((prev) => prev.filter((k) => !toSet.has(k)));
   };
 
-  // Partition mandatory approvers into 3 groups: QLT, QLV, Senior/Department
-  const { qltOptions, qlvOptions, seniorDeptOptions } = useMemo(() => {
-    const qlt: ApprovalKeyword[] = [];
-    const qlv: ApprovalKeyword[] = [];
-    const seniorDept: ApprovalKeyword[] = [];
-
-    for (const item of buttons) {
-      const upperKw = item.keyword.toUpperCase();
-      if (upperKw.startsWith('QLT') || item.level === 1) {
-        qlt.push(item);
-      } else if (upperKw.startsWith('QLV') || item.level === 2) {
-        qlv.push(item);
-      } else {
-        seniorDept.push(item);
-      }
+  const toggleApproverKeyword = (keyword: string) => {
+    if (selectedTo.includes(keyword)) {
+      handleToChange(selectedTo.filter((k) => k !== keyword));
+    } else {
+      handleToChange([...selectedTo, keyword]);
     }
-
-    return { qltOptions: qlt, qlvOptions: qlv, seniorDeptOptions: seniorDept };
-  }, [buttons]);
-
-  const selectedQlt = useMemo(() => {
-    const set = new Set(qltOptions.map((o) => o.keyword));
-    return selectedTo.filter((k) => set.has(k));
-  }, [qltOptions, selectedTo]);
-
-  const selectedQlv = useMemo(() => {
-    const set = new Set(qlvOptions.map((o) => o.keyword));
-    return selectedTo.filter((k) => set.has(k));
-  }, [qlvOptions, selectedTo]);
-
-  const selectedSeniorDept = useMemo(() => {
-    const set = new Set(seniorDeptOptions.map((o) => o.keyword));
-    return selectedTo.filter((k) => set.has(k));
-  }, [seniorDeptOptions, selectedTo]);
-
-  const handleGroupToChange = (groupOptions: ApprovalKeyword[], nextGroupSelected: string[]) => {
-    const groupSet = new Set(groupOptions.map((o) => o.keyword));
-    const preservedOtherGroups = selectedTo.filter((k) => !groupSet.has(k));
-    handleToChange([...preservedOtherGroups, ...nextGroupSelected]);
   };
+
+  const isFarmOrRegionRole = (item: ApprovalKeyword): boolean => {
+    const upperKw = item.keyword.toUpperCase();
+    return (
+      upperKw.startsWith('QLT') ||
+      upperKw.startsWith('QLV') ||
+      item.level === 1 ||
+      item.level === 2
+    );
+  };
+
+  const filteredApproverOptions = useMemo(() => {
+    const q = approverSearch.trim().toLowerCase();
+    return buttons.filter((opt) => {
+      if (approverGroupFilter === 'farm_region' && !isFarmOrRegionRole(opt)) {
+        return false;
+      }
+      if (approverGroupFilter === 'dept_exec' && isFarmOrRegionRole(opt)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        opt.keyword.toLowerCase().includes(q) ||
+        opt.hoTen.toLowerCase().includes(q) ||
+        (opt.chucVu || '').toLowerCase().includes(q) ||
+        (opt.email || '').toLowerCase().includes(q)
+      );
+    });
+  }, [buttons, approverGroupFilter, approverSearch]);
+
+  const selectedToSet = useMemo(() => new Set(selectedTo), [selectedTo]);
 
   const pipelineStages: PipelineStage[] = useMemo(() => {
     const selectedSet = new Set(selectedTo);
@@ -289,10 +289,24 @@ export function CreateDossierTab({
         }
       }
 
+      const approverMap = new Map(buttons.map((b) => [b.keyword, b]));
+      const approversPayload = sortedToKeywords.map((kw, idx) => {
+        const info = approverMap.get(kw);
+        return {
+          keyword: kw,
+          role: kw,
+          hoTen: info?.hoTen || kw,
+          email: info?.email || '',
+          chucVu: info?.chucVu,
+          level: info?.level ?? idx + 1,
+        };
+      });
+
       const result = await createDossier(
         {
           emailGui: staffInfo.email,
           selectedKeywords: sortedToKeywords,
+          approvers: approversPayload,
           ccKeywords: selectedCc,
           tieuDe,
           maDonVi: maDonVi.trim(),
@@ -356,14 +370,14 @@ export function CreateDossierTab({
   };
 
   return (
-    <div className="space-y-6 leading-relaxed">
-      {/* Page Title */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0F172A] text-balance leading-relaxed">
+    <div className="space-y-4 leading-relaxed">
+      {/* Compact Page Title Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0F172A] text-balance">
             {t('createPageTitle')}
           </h1>
-          <p className="mt-1 text-sm sm:text-base text-slate-600 leading-relaxed">
+          <p className="text-xs sm:text-sm text-slate-600 mt-0.5 truncate">
             {t('createPageSubtitle')}
           </p>
         </div>
@@ -375,7 +389,7 @@ export function CreateDossierTab({
               setSelectedTo([]);
               setSelectedCc([]);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-slate-700 hover:text-[#0F172A] bg-white/80 hover:bg-white border border-blue-100 shadow-xs transition-all cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold text-slate-700 hover:text-[#0F172A] bg-white/85 hover:bg-white border border-blue-200/80 shadow-2xs transition-all cursor-pointer self-start sm:self-auto whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>{t('resetRouteButton')}</span>
@@ -383,457 +397,486 @@ export function CreateDossierTab({
         )}
       </div>
 
-      {/* Luminous Frosted Workspace Canvas */}
-      <div className="rounded-[34px] bg-gradient-to-br from-sky-200/45 via-blue-100/35 to-cyan-100/45 p-4 sm:p-6 lg:p-7 border border-white/85 shadow-[0_24px_64px_rgba(14,165,233,0.12)]">
-        {/* 2-Column 52% / 48% Frosted Glass Layout */}
-        <form
-          onSubmit={handleSubmit}
-          className="grid grid-cols-1 lg:grid-cols-[52fr_48fr] gap-6 items-start"
-        >
-          {/* Left Column (52%) */}
-          <div className="space-y-6">
-            {/* Section 01 — Ocean Blue Frosted Card */}
-            <section className="relative z-30 rounded-[28px] bg-gradient-to-br from-white/95 via-sky-50/90 to-blue-100/70 backdrop-blur-2xl border-2 border-blue-200/90 shadow-[0_18px_46px_rgba(37,99,235,0.14)] p-6 sm:p-7 space-y-5">
-              <div className="flex items-start gap-3.5 pb-3 border-b border-blue-200/70">
-                <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-500 text-white font-extrabold text-sm flex items-center justify-center shadow-[0_8px_18px_rgba(37,99,235,0.3)] shrink-0">
+      {/* 2-Column 60% Left (Step 1: Content & Attachments) / 40% Right (Step 2: Approval Route & Submit) */}
+      <form
+        onSubmit={handleSubmit}
+        className="grid grid-cols-1 lg:grid-cols-[60fr_40fr] gap-5 items-stretch"
+      >
+        {/* LEFT COLUMN (60%) — 01. Thông Tin & Nội Dung Tờ Trình */}
+        <section className="rounded-[26px] bg-gradient-to-br from-white/95 via-sky-50/90 to-blue-50/80 backdrop-blur-2xl border border-white shadow-[0_18px_46px_rgba(14,165,233,0.12)] p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-4">
+            {/* Card Header + Compact Source Unit Badge at Top Right */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-sky-200/70">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 text-white font-extrabold text-xs flex items-center justify-center shadow-[0_6px_14px_rgba(37,99,235,0.28)] shrink-0">
                   01
                 </span>
-                <div>
-                  <h2 className="text-base sm:text-lg font-extrabold text-[#0F172A]">
-                    {t('section01Title').replace(/^01\.\s*/, '')}
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                    {t('section01Subtitle')}
-                  </p>
-                </div>
+                <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] truncate">
+                  {t('section01Title').replace(/^01\.\s*/, '')}
+                </h2>
               </div>
 
-              {buttonsLoading ? (
-                <div className="space-y-4 animate-pulse">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div className="h-14 rounded-2xl bg-sky-100/70" />
-                    <div className="h-14 rounded-2xl bg-sky-100/70" />
-                  </div>
-                  <div className="h-14 rounded-2xl bg-sky-100/70" />
-                  <div className="h-14 rounded-2xl bg-sky-100/70" />
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="space-y-3.5 rounded-2xl bg-gradient-to-br from-blue-100/65 via-sky-50/90 to-cyan-50/85 border border-blue-200/90 p-4 shadow-inner">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#1E3A8A]">
-                        {t('selectToHeader')}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-white/90 border border-blue-200 text-[11px] font-bold text-blue-700 tabular-nums shadow-xs">
-                        {t('selectedCountBadge', { n: selectedTo.length })}
-                      </span>
-                    </div>
+              <div
+                title={t('sourceUnitLabel')}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100/80 border border-blue-200/90 text-[#1E3A8A] text-[11px] font-bold max-w-full shadow-2xs"
+              >
+                <Lock className="w-3 h-3 text-blue-600 shrink-0" />
+                <span className="truncate max-w-[240px]">
+                  {staffInfo.donVi || staffInfo.hoTen || staffInfo.email}
+                </span>
+              </div>
+            </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="rounded-2xl bg-white/75 border border-sky-200/80 p-2.5 shadow-xs">
-                        <ApproverMultiSelect
-                          id="select-to-qlt"
-                          label={t('qltGroupLabel')}
-                          placeholder={t('qltPlaceholder')}
-                          searchPlaceholder={t('qltSearchPlaceholder')}
-                          options={qltOptions}
-                          selectedKeywords={selectedQlt}
-                          tagTone="blue"
-                          onChange={(next) => handleGroupToChange(qltOptions, next)}
-                        />
-                      </div>
+            {/* Row 1: Title (70%) + Farm/Dept Code (30%) */}
+            <div className="grid grid-cols-1 md:grid-cols-[70fr_30fr] gap-3.5">
+              <div>
+                <label
+                  htmlFor="dossier-title"
+                  className="block text-xs sm:text-sm font-bold text-[#0F172A] mb-1.5"
+                >
+                  {t('titleLabel')} <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  id="dossier-title"
+                  type="text"
+                  value={tieuDe}
+                  onChange={(e) => {
+                    setTieuDe(e.target.value);
+                    setValidationMsg(null);
+                  }}
+                  placeholder={t('titlePlaceholder')}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white border border-blue-200/85 text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15 transition-all"
+                />
+              </div>
 
-                      <div className="rounded-2xl bg-white/75 border border-blue-200/80 p-2.5 shadow-xs">
-                        <ApproverMultiSelect
-                          id="select-to-qlv"
-                          label={t('qlvGroupLabel')}
-                          placeholder={t('qlvPlaceholder')}
-                          searchPlaceholder={t('qlvSearchPlaceholder')}
-                          options={qlvOptions}
-                          selectedKeywords={selectedQlv}
-                          tagTone="blue"
-                          onChange={(next) => handleGroupToChange(qlvOptions, next)}
-                        />
-                      </div>
-                    </div>
+              <div>
+                <label
+                  htmlFor="dossier-unit-code"
+                  className="block text-xs sm:text-sm font-bold text-[#0F172A] mb-1.5"
+                >
+                  {t('unitCodeLabel')}
+                </label>
+                <input
+                  id="dossier-unit-code"
+                  type="text"
+                  value={maDonVi}
+                  onChange={(e) => setMaDonVi(e.target.value)}
+                  placeholder={t('unitCodePlaceholder')}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white border border-blue-200/85 text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15 transition-all"
+                />
+              </div>
+            </div>
 
-                    <div className="rounded-2xl bg-white/75 border border-indigo-200/75 p-2.5 shadow-xs">
-                      <ApproverMultiSelect
-                        id="select-to-senior"
-                        label={t('seniorGroupLabel')}
-                        placeholder={t('seniorPlaceholder')}
-                        searchPlaceholder={t('seniorSearchPlaceholder')}
-                        options={seniorDeptOptions}
-                        selectedKeywords={selectedSeniorDept}
-                        tagTone="blue"
-                        onChange={(next) => handleGroupToChange(seniorDeptOptions, next)}
-                      />
-                    </div>
-                  </div>
+            {/* Row 2: Spacious Multi-line Content */}
+            <div>
+              <label
+                htmlFor="dossier-content"
+                className="block text-xs sm:text-sm font-bold text-[#0F172A] mb-1.5"
+              >
+                {t('contentLabel')} <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                id="dossier-content"
+                rows={7}
+                value={noiDung}
+                onChange={(e) => {
+                  setNoiDung(e.target.value);
+                  setValidationMsg(null);
+                }}
+                placeholder={t('contentPlaceholder')}
+                className="w-full px-3.5 py-3 text-sm rounded-2xl bg-white border border-blue-200/85 text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15 transition-all resize-y leading-relaxed min-h-[156px]"
+              />
+            </div>
 
-                  <div className="rounded-2xl bg-white/80 border border-sky-200/90 p-3.5 shadow-xs">
-                    <ApproverMultiSelect
-                      id="select-cc-recipients"
-                      label={t('selectCcLabel')}
-                      placeholder={t('selectCcPlaceholder')}
-                      searchPlaceholder={t('selectCcSearchPlaceholder')}
-                      options={buttons}
-                      selectedKeywords={selectedCc}
-                      disabledKeywords={selectedTo}
-                      disabledReason={t('alreadySelectedAsApprover')}
-                      tagTone="slate"
-                      onChange={setSelectedCc}
-                    />
-                  </div>
-                </div>
-              )}
-            </section>
-
-            {/* Section 02 — Live Parallel Pipeline (Cyan-Teal Frosted Card) */}
-            <section className="relative z-10 rounded-[28px] bg-gradient-to-br from-white/95 via-cyan-50/85 to-teal-50/70 backdrop-blur-2xl border-2 border-cyan-200/90 shadow-[0_18px_46px_rgba(6,182,212,0.14)] p-6 sm:p-7 space-y-4">
-              <div className="flex items-center justify-between gap-3 pb-3 border-b border-cyan-200/70">
-                <div className="flex items-start gap-3.5">
-                  <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-cyan-500 to-teal-500 text-white font-extrabold text-sm flex items-center justify-center shadow-[0_8px_18px_rgba(6,182,212,0.3)] shrink-0">
-                    02
+            {/* Row 3: Modern Drag & Drop Attachments Zone (with selected files inside) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="dossier-file-upload"
+                  className="block text-xs sm:text-sm font-bold text-[#0F172A]"
+                >
+                  {t('attachmentLabel')}
+                </label>
+                {selectedFiles.length > 0 && (
+                  <span className="text-xs font-bold text-blue-700 tabular-nums">
+                    {t('selectedFilesCount', { n: selectedFiles.length })}
                   </span>
-                  <div>
-                    <h2 className="text-base sm:text-lg font-extrabold text-[#0F172A]">
-                      {t('section02Title').replace(/^02\.\s*/, '')}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                      {t('section02Subtitle')}
+                )}
+              </div>
+
+              <input
+                ref={fileInputRef}
+                id="dossier-file-upload"
+                type="file"
+                multiple
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                onChange={handleFileInputChange}
+                className="sr-only"
+              />
+
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsDragging(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsDragging(false);
+                }}
+                onDrop={handleDrop}
+                className={`border-2 border-dashed rounded-2xl p-4 cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20 ${
+                  isDragging
+                    ? 'border-blue-500 bg-sky-100/75 scale-[1.005]'
+                    : 'border-sky-300 bg-sky-50/55 hover:bg-sky-50/90'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 text-center sm:text-left">
+                  <div className="w-10 h-10 rounded-xl bg-white border border-sky-200 text-sky-600 flex items-center justify-center shrink-0 shadow-2xs">
+                    <UploadCloud className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-[#0F172A]">
+                      {t('uploadDropzoneText')}
+                    </p>
+                    <p className="text-[11px] sm:text-xs text-slate-600">
+                      {t('uploadDropzoneNote')}
                     </p>
                   </div>
                 </div>
-                <span className="px-3 py-1 rounded-full bg-gradient-to-r from-cyan-500 to-blue-500 text-white text-xs font-bold tabular-nums whitespace-nowrap shrink-0 shadow-[0_4px_12px_rgba(6,182,212,0.28)]">
-                  {t('stageCountBadge', { n: pipelineStages.length })}
+
+                {selectedFiles.length > 0 && (
+                  <ul
+                    onClick={(e) => e.stopPropagation()}
+                    className="mt-3.5 pt-3 border-t border-sky-200/70 grid grid-cols-1 sm:grid-cols-2 gap-2 cursor-default"
+                  >
+                    {selectedFiles.map((item) => {
+                      const FileIcon = isImageFile(item) ? ImageIcon : FileText;
+                      return (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-white border border-sky-200/90 shadow-2xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-7 h-7 rounded-lg bg-sky-50 border border-sky-100 flex items-center justify-center shrink-0">
+                              <FileIcon className="w-3.5 h-3.5 text-blue-600" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-[#0F172A] truncate">
+                                {item.name}
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-500 tabular-nums">
+                                {formatFileSize(item.size)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRemoveFile(item.id);
+                            }}
+                            aria-label={t('removeFileAria', { name: item.name })}
+                            className="w-6 h-6 rounded-full inline-flex items-center justify-center text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* RIGHT COLUMN (40%) — 02. Luồng Phê Duyệt & Thông Báo (CC) */}
+        <section className="rounded-[26px] bg-gradient-to-br from-white/95 via-cyan-50/80 to-sky-100/70 backdrop-blur-2xl border border-white shadow-[0_18px_46px_rgba(6,182,212,0.13)] p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-4">
+            {/* Card 02 Header */}
+            <div className="flex items-center justify-between gap-2.5 pb-3 border-b border-cyan-200/70">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 text-white font-extrabold text-xs flex items-center justify-center shadow-[0_6px_14px_rgba(6,182,212,0.28)] shrink-0">
+                  02
+                </span>
+                <h2 className="text-sm sm:text-base font-extrabold text-[#0F172A] truncate">
+                  {t('section02Title').replace(/^02\.\s*/, '')}
+                </h2>
+              </div>
+
+              <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-cyan-500 to-blue-600 text-white text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0">
+                {t('stageCountBadge', { n: pipelineStages.length })}
+              </span>
+            </div>
+
+            {/* Unified Smart Approver Selector (TO) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs sm:text-sm font-bold text-[#0F172A]">
+                  {t('selectToHeader')} <span className="text-rose-500">*</span>
+                </span>
+                <span className="text-xs font-bold text-blue-700 tabular-nums">
+                  {t('selectedCountBadge', { n: selectedTo.length })}
                 </span>
               </div>
 
-              {pipelineStages.length === 0 ? (
-                <div className="rounded-2xl border-2 border-dashed border-cyan-300/80 bg-white/75 py-9 px-4 text-center shadow-inner">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500/15 to-blue-500/15 border border-cyan-200 flex items-center justify-center mx-auto mb-2.5">
-                    <GitFork className="w-6 h-6 text-cyan-600" />
-                  </div>
-                  <p className="text-sm font-bold text-[#0F172A]">
-                    {t('noStageSelectedTitle')}
-                  </p>
-                  <p className="text-xs text-slate-600 mt-1">
-                    {t('noStageSelectedDesc')}
-                  </p>
+              {buttonsLoading ? (
+                <div className="space-y-2 animate-pulse">
+                  <div className="h-9 rounded-xl bg-sky-100/80" />
+                  <div className="h-36 rounded-2xl bg-sky-100/60" />
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {pipelineStages.map((stage, stageIdx) => {
-                    const isParallel = stage.members.length >= 2;
-                    return (
-                      <React.Fragment key={stage.level}>
-                        <motion.div
-                          layout
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.16 }}
-                          className={`rounded-2xl p-4 border transition-all ${
-                            isParallel
-                              ? 'bg-gradient-to-br from-cyan-50/95 to-sky-50/90 border-cyan-400 shadow-[0_8px_24px_rgba(6,182,212,0.16)]'
-                              : 'bg-white/90 border-cyan-200/80 shadow-xs'
+                  {/* Search Input */}
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-blue-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={approverSearch}
+                      onChange={(e) => setApproverSearch(e.target.value)}
+                      placeholder={t('smartApproverSearchPlaceholder')}
+                      className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm rounded-xl bg-white border border-blue-200/85 text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15"
+                    />
+                    {approverSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setApproverSearch('')}
+                        aria-label={t('clearSearchAria')}
+                        className="p-1 rounded-full text-slate-400 hover:text-[#0F172A] absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Quick Group Filter Tabs */}
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-sky-100/75 border border-blue-200/60">
+                    {(
+                      [
+                        { key: 'all', label: t('approverFilterAll') },
+                        { key: 'farm_region', label: t('approverFilterFarmRegion') },
+                        { key: 'dept_exec', label: t('approverFilterDeptExec') },
+                      ] as const
+                    ).map((tab) => {
+                      const active = approverGroupFilter === tab.key;
+                      return (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => setApproverGroupFilter(tab.key)}
+                          className={`px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all cursor-pointer truncate ${
+                            active
+                              ? 'bg-white text-blue-700 shadow-2xs'
+                              : 'text-slate-600 hover:text-[#0F172A]'
                           }`}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-xs font-extrabold uppercase tracking-wider text-[#1E3A8A]">
-                              {t('stageLevelLabel', { lv: stage.level })}
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Compact Clickable Checklist (1-second click, Level hidden) */}
+                  <div className="max-h-[184px] overflow-y-auto rounded-2xl bg-white/95 border border-blue-200/85 divide-y divide-sky-100/80 shadow-2xs">
+                    {filteredApproverOptions.length === 0 ? (
+                      <div className="py-5 px-3 text-center text-xs text-slate-500">
+                        {t('noMatchingApprover')}
+                      </div>
+                    ) : (
+                      filteredApproverOptions.map((opt) => {
+                        const checked = selectedToSet.has(opt.keyword);
+                        return (
+                          <button
+                            key={opt.keyword}
+                            type="button"
+                            onClick={() => toggleApproverKeyword(opt.keyword)}
+                            className={`w-full px-3 py-2 flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                              checked ? 'bg-sky-50/90 hover:bg-sky-100/70' : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <span
+                              className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-all ${
+                                checked
+                                  ? 'bg-blue-600 border-blue-600 text-white'
+                                  : 'bg-white border-slate-300 text-transparent'
+                              }`}
+                            >
+                              <Check className="w-3 h-3 stroke-[3]" />
                             </span>
-
-                            {isParallel && (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-cyan-600 to-teal-500 text-white text-[11px] font-bold shadow-xs">
-                                <Users className="w-3 h-3" />
-                                <span>{t('parallelBadge', { n: stage.members.length })}</span>
-                              </span>
-                            )}
-                          </div>
-
-                          {!isParallel ? (
-                            <div className="mt-2 text-sm font-bold text-[#0F172A]">
-                              {stage.members[0].keyword}{' '}
-                              <span className="font-medium text-slate-600">
-                                ({stage.members[0].hoTen})
-                              </span>
-                            </div>
-                          ) : (
-                            <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              {stage.members.map((member) => (
-                                <div
-                                  key={member.keyword}
-                                  className="px-3 py-2 rounded-xl bg-white/95 border border-cyan-200 flex items-center justify-between gap-2 shadow-xs"
-                                >
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-bold text-[#0F172A] truncate">
-                                      {member.keyword}
-                                    </div>
-                                    <div className="text-[11px] text-slate-600 truncate">
-                                      {member.hoTen}
-                                    </div>
-                                  </div>
-                                  <span className="text-[10px] font-bold text-cyan-800 bg-cyan-50 border border-cyan-200 px-2 py-0.5 rounded-full shrink-0">
-                                    {t('peerBadge')}
-                                  </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 text-xs leading-snug">
+                                <span className="font-bold text-[#0F172A] truncate">
+                                  {opt.hoTen}
+                                </span>
+                                <span className="text-slate-300" aria-hidden="true">
+                                  ·
+                                </span>
+                                <span className="font-semibold text-blue-700 truncate">
+                                  {opt.keyword}
+                                </span>
+                              </div>
+                              {(opt.chucVu || opt.email) && (
+                                <div className="text-[11px] text-slate-500 truncate">
+                                  {opt.chucVu && opt.chucVu !== opt.keyword
+                                    ? `${opt.chucVu}${opt.email ? ` · ${opt.email}` : ''}`
+                                    : opt.email}
                                 </div>
-                              ))}
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Live Vertical Pipeline Preview */}
+            <div className="space-y-2 pt-1">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-[#1E3A8A]">
+                {t('livePreviewHeading')}
+              </div>
+
+              {pipelineStages.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-cyan-300/90 bg-white/75 py-4 px-3 text-center">
+                  <GitFork className="w-5 h-5 text-cyan-600 mx-auto mb-1" />
+                  <p className="text-xs font-bold text-[#0F172A]">{t('noStageSelectedTitle')}</p>
+                  <p className="text-[11px] text-slate-600 mt-0.5">{t('noStageSelectedDesc')}</p>
+                </div>
+              ) : (
+                <div className="relative pl-5 space-y-2.5 max-h-[210px] overflow-y-auto pr-1">
+                  {/* Continuous Vertical Connector Spine */}
+                  {pipelineStages.length > 1 && (
+                    <div
+                      aria-hidden="true"
+                      className="absolute left-[7px] top-3 bottom-3 w-0.5 bg-gradient-to-b from-blue-400 via-cyan-400 to-teal-400 rounded-full"
+                    />
+                  )}
+
+                  {pipelineStages.map((stage) => {
+                    const isParallel = stage.members.length >= 2;
+                    return (
+                      <div key={stage.level} className="relative">
+                        {/* Timeline Node */}
+                        <span
+                          aria-hidden="true"
+                          className="absolute -left-5 top-3 w-3.5 h-3.5 rounded-full bg-gradient-to-br from-blue-600 to-cyan-500 ring-4 ring-white shadow-2xs"
+                        />
+
+                        <div
+                          className={`rounded-xl px-3 py-2 border transition-all ${
+                            isParallel
+                              ? 'bg-cyan-50/95 border-cyan-400 shadow-2xs'
+                              : 'bg-white/95 border-blue-200/80 shadow-2xs'
+                          }`}
+                        >
+                          {isParallel && (
+                            <div className="mb-1.5 flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-cyan-600 to-teal-500 text-white text-[10px] font-bold">
+                                <Users className="w-3 h-3" />
+                                <span>{t('parallelStageBadge')}</span>
+                              </span>
                             </div>
                           )}
-                        </motion.div>
 
-                        {stageIdx < pipelineStages.length - 1 && (
-                          <div className="flex justify-center py-0.5" aria-hidden="true">
-                            <ArrowDown className="w-4 h-4 text-cyan-600" />
+                          <div className="space-y-1">
+                            {stage.members.map((member) => (
+                              <div
+                                key={member.keyword}
+                                className="flex items-center justify-between gap-2 text-xs"
+                              >
+                                <div className="min-w-0 truncate">
+                                  <span className="font-bold text-[#0F172A]">{member.hoTen}</span>
+                                  <span className="text-slate-300 mx-1.5" aria-hidden="true">
+                                    ·
+                                  </span>
+                                  <span className="font-semibold text-blue-700">
+                                    {member.keyword}
+                                  </span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => toggleApproverKeyword(member.keyword)}
+                                  aria-label={t('removeTagAria', { kw: member.keyword })}
+                                  className="p-0.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))}
                           </div>
-                        )}
-                      </React.Fragment>
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
               )}
-            </section>
+            </div>
+
+            {/* Compact CC Selector Below Live Preview */}
+            <div className="pt-1">
+              <ApproverMultiSelect
+                id="select-cc-recipients"
+                label={t('selectCcLabel')}
+                placeholder={t('selectCcPlaceholder')}
+                searchPlaceholder={t('selectCcSearchPlaceholder')}
+                options={buttons}
+                selectedKeywords={selectedCc}
+                disabledKeywords={selectedTo}
+                disabledReason={t('alreadySelectedAsApprover')}
+                tagTone="slate"
+                openDirection="up"
+                onChange={setSelectedCc}
+              />
+            </div>
           </div>
 
-          {/* Right Column (48%) — Section 03 (Indigo-Sky Frosted Card) */}
-          <div className="relative z-10">
-            <section className="rounded-[28px] bg-gradient-to-br from-white/95 via-indigo-50/75 to-sky-100/70 backdrop-blur-2xl border-2 border-indigo-200/85 shadow-[0_18px_46px_rgba(79,70,229,0.13)] p-6 sm:p-7 space-y-5">
-              <div className="flex items-start gap-3.5 pb-3 border-b border-indigo-200/70">
-                <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-500 text-white font-extrabold text-sm flex items-center justify-center shadow-[0_8px_18px_rgba(79,70,229,0.3)] shrink-0">
-                  03
-                </span>
-                <div>
-                  <h2 className="text-base sm:text-lg font-extrabold text-[#0F172A]">
-                    {t('section03Title').replace(/^03\.\s*/, '')}
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                    {t('section03Subtitle')}
-                  </p>
-                </div>
-              </div>
-
-              {/* Locked Source Unit Card */}
-              <div className="rounded-2xl bg-gradient-to-r from-blue-600/10 via-indigo-500/10 to-cyan-500/10 border border-blue-200/90 p-4 flex items-center justify-between gap-3 shadow-xs">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-500 flex items-center justify-center text-white shadow-sm shrink-0">
-                    <Building2 className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-800/80">
-                      {t('sourceUnitLabel')}
-                    </div>
-                    <div className="text-sm font-extrabold text-[#0F172A] truncate">
-                      {staffInfo.donVi || staffInfo.hoTen || staffInfo.email}
-                    </div>
-                  </div>
-                </div>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/95 border border-indigo-200 text-[11px] font-bold text-[#1E3A8A] shrink-0 shadow-xs">
-                  <Lock className="w-3 h-3 text-indigo-600" />
-                  <span>{t('lockedBadge')}</span>
-                </span>
-              </div>
-
-              <div className="space-y-4">
-                <div className="rounded-2xl bg-white/75 border border-indigo-100/90 p-3.5 shadow-xs">
-                  <label
-                    htmlFor="dossier-title"
-                    className="block text-xs sm:text-sm font-bold text-[#0F172A] mb-1.5"
-                  >
-                    {t('titleLabel')} <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <FileText className="w-4 h-4 text-indigo-500 absolute left-3.5 top-3.5 pointer-events-none" />
-                    <input
-                      id="dossier-title"
-                      type="text"
-                      value={tieuDe}
-                      onChange={(e) => {
-                        setTieuDe(e.target.value);
-                        setValidationMsg(null);
-                      }}
-                      placeholder={t('titlePlaceholder')}
-                      className="w-full pl-10 pr-4 py-3 text-sm rounded-2xl bg-white border border-blue-200/80 text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15 transition-all"
-                    />
-                  </div>
-                </div>
-
-                <div className="rounded-2xl bg-white/75 border border-indigo-100/90 p-3.5 shadow-xs">
-                  <label
-                    htmlFor="dossier-unit-code"
-                    className="block text-xs sm:text-sm font-bold text-[#0F172A] mb-1.5"
-                  >
-                    {t('unitCodeLabel')}
-                  </label>
-                  <div className="relative">
-                    <Hash className="w-4 h-4 text-indigo-500 absolute left-3.5 top-3.5 pointer-events-none" />
-                    <input
-                      id="dossier-unit-code"
-                      type="text"
-                      value={maDonVi}
-                      onChange={(e) => {
-                        setMaDonVi(e.target.value);
-                      }}
-                      placeholder={t('unitCodePlaceholder')}
-                      className="w-full pl-10 pr-4 py-3 text-sm rounded-2xl bg-white border border-blue-200/80 text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15 transition-all"
-                    />
-                  </div>
-                </div>
-
-                <div className="rounded-2xl bg-white/75 border border-indigo-100/90 p-3.5 shadow-xs">
-                  <label
-                    htmlFor="dossier-content"
-                    className="block text-xs sm:text-sm font-bold text-[#0F172A] mb-1.5"
-                  >
-                    {t('contentLabel')} <span className="text-rose-500">*</span>
-                  </label>
-                  <textarea
-                    id="dossier-content"
-                    rows={5}
-                    value={noiDung}
-                    onChange={(e) => {
-                      setNoiDung(e.target.value);
-                      setValidationMsg(null);
-                    }}
-                    placeholder={t('contentPlaceholder')}
-                    className="w-full px-4 py-3 text-sm rounded-2xl bg-white border border-blue-200/80 text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/15 transition-all resize-y leading-relaxed"
-                  />
-                </div>
-
-                <div className="rounded-2xl bg-white/75 border border-indigo-100/90 p-3.5 shadow-xs space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <label
-                      htmlFor="dossier-file-upload"
-                      className="block text-xs sm:text-sm font-bold text-[#0F172A]"
-                    >
-                      {t('attachmentLabel')}
-                    </label>
-                    {selectedFiles.length > 0 && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[11px] font-bold tabular-nums">
-                        {t('selectedFilesCount', { n: selectedFiles.length })}
-                      </span>
-                    )}
-                  </div>
-
-                  <input
-                    ref={fileInputRef}
-                    id="dossier-file-upload"
-                    type="file"
-                    multiple
-                    accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
-                    onChange={handleFileInputChange}
-                    className="sr-only"
-                  />
-
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => fileInputRef.current?.click()}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        fileInputRef.current?.click();
-                      }
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setIsDragging(false);
-                    }}
-                    onDrop={handleDrop}
-                    className={`border-2 border-dashed border-sky-300 bg-sky-50/50 hover:bg-sky-50 rounded-xl p-5 text-center cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/20 ${
-                      isDragging ? 'border-blue-500 bg-sky-100/75 scale-[1.01]' : ''
-                    }`}
-                  >
-                    <div className="w-11 h-11 rounded-2xl bg-white/90 border border-sky-200 text-sky-600 flex items-center justify-center mx-auto mb-2.5 shadow-2xs">
-                      <UploadCloud className="w-5 h-5" />
-                    </div>
-                    <p className="text-xs sm:text-sm font-bold text-[#0F172A]">
-                      {t('uploadDropzoneText')}
-                    </p>
-                    <p className="text-[11px] sm:text-xs text-slate-600 mt-1">
-                      {t('uploadDropzoneNote')}
-                    </p>
-                    <p className="text-[11px] text-sky-700 font-medium mt-1">
-                      {t('uploadAddMoreHint')}
-                    </p>
-                  </div>
-
-                  {selectedFiles.length > 0 && (
-                    <ul className="space-y-2 pt-1">
-                      {selectedFiles.map((item) => {
-                        const FileIcon = isImageFile(item) ? ImageIcon : FileText;
-                        return (
-                          <li
-                            key={item.id}
-                            className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-white border border-sky-200/90 shadow-2xs"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-8 h-8 rounded-lg bg-sky-50 border border-sky-100 flex items-center justify-center shrink-0">
-                                <FileIcon className="w-4 h-4 text-blue-600" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-xs sm:text-sm font-semibold text-[#0F172A] truncate">
-                                  {item.name}
-                                </div>
-                                <div className="text-[11px] font-mono text-slate-500 tabular-nums">
-                                  {formatFileSize(item.size)}
-                                </div>
-                              </div>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveFile(item.id)}
-                              aria-label={t('removeFileAria', { name: item.name })}
-                              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors cursor-pointer shrink-0"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-              </div>
-
-              {validationMsg && (
-                <div
-                  role="alert"
-                  className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs sm:text-sm text-amber-900 flex items-start gap-2.5"
-                >
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <span>{validationMsg}</span>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-3.5 px-6 rounded-full bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 hover:brightness-105 disabled:opacity-60 text-white font-bold text-sm sm:text-base shadow-[0_10px_26px_rgba(37,99,235,0.34)] transition-all duration-200 flex items-center justify-center gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/30"
+          {/* Primary Action Area at Bottom of Right Column */}
+          <div className="space-y-2.5 pt-2 border-t border-cyan-200/70">
+            {validationMsg && (
+              <div
+                role="alert"
+                className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2"
               >
-                {submitting ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>{t('publishingButton')}</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    <span>{t('publishButton')}</span>
-                  </>
-                )}
-              </button>
-            </section>
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>{validationMsg}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-blue-600 via-sky-600 to-cyan-500 hover:brightness-105 disabled:opacity-60 text-white font-extrabold text-sm sm:text-base shadow-[0_10px_26px_rgba(37,99,235,0.34)] transition-all duration-200 flex items-center justify-center gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/30"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <span>{t('publishingButton')}</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-4 h-4" />
+                  <span>{t('publishButton')}</span>
+                </>
+              )}
+            </button>
           </div>
-        </form>
-      </div>
+        </section>
+      </form>
 
       {/* Frosted White Congratulatory Modal */}
       <AnimatePresence>

@@ -1,4 +1,4 @@
-export type TabKey = 'create' | 'pending' | 'search' | 'sent';
+export type TabKey = 'create' | 'pending' | 'history' | 'search' | 'sent';
 
 export interface StaffInfo {
   email: string;
@@ -85,11 +85,36 @@ export interface SearchDossierResult {
   maDonVi?: string;
   donViNguon?: string;
   ngayGui?: string;
+  trangThai?: string;
   rawTrangThai?: string;
   trangThaiText: string;
   overallStatus: StepStatus;
   ccList: string[];
+  logs?: ApprovalStep[];
   timeline: ApprovalStep[];
+}
+
+export interface ApprovedHistoryItem {
+  maHoSo: string;
+  tieuDe: string;
+  noiDung?: string;
+  nguoiTrinhTen?: string;
+  nguoiTrinhEmail?: string;
+  khoi?: string;
+  donVi?: string;
+  donViNguon?: string;
+  maDonVi?: string;
+  ngayGui?: string;
+  myDecision: 'APPROVED' | 'REJECTED';
+  myDecisionTime?: string;
+  myNote?: string;
+  trangThai: string;
+  rawTrangThai?: string;
+  linkFile?: string;
+  attachments?: DossierAttachment[];
+  ccList?: string[];
+  logs?: ApprovalStep[];
+  timeline?: ApprovalStep[];
 }
 
 export interface MagicLinkDossier {
@@ -132,9 +157,19 @@ export interface PrintableDossier {
   steps: ApprovalStep[];
 }
 
+export interface ApproverPayloadItem {
+  keyword: string;
+  role: string;
+  hoTen: string;
+  email: string;
+  chucVu?: string;
+  level: number;
+}
+
 export interface CreateDossierPayload {
   emailGui: string;
   selectedKeywords: string[];
+  approvers?: ApproverPayloadItem[];
   ccKeywords: string[];
   tieuDe: string;
   maDonVi?: string;
@@ -145,6 +180,16 @@ export interface CreateDossierPayload {
   khoi?: string;
   donVi?: string;
   nguoiGui?: string;
+}
+
+export interface InitialDataResponse {
+  buttons: ApprovalKeyword[];
+  isApprover: boolean;
+  hasExplicitIsApprover?: boolean;
+  pendingDocs: PendingDossier[];
+  myDocs: SearchDossierResult[];
+  approvedHistory: ApprovedHistoryItem[];
+  isFallback: boolean;
 }
 
 export interface CreateDossierResponse {

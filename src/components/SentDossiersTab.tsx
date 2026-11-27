@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Building2,
   ChevronDown,
@@ -7,10 +7,15 @@ import {
   FolderCheck,
   Hash,
   Mail,
+  MailOpen,
   RefreshCw,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { isFinalLevelApproved, parseAttachmentsField } from '../services/api';
+import {
+  getDocReadTrackingKey,
+  isFinalLevelApproved,
+  parseAttachmentsField,
+} from '../services/api';
 import type { PrintableDossier, SearchDossierResult, StaffInfo } from '../types/esign';
 import { AttachmentList } from './AttachmentList';
 import { StepperTimeline, getStatusDisplay } from './StepperTimeline';
@@ -19,6 +24,9 @@ interface SentDossiersTabProps {
   staffInfo: StaffInfo;
   dossiers: SearchDossierResult[];
   loading: boolean;
+  isRefreshing?: boolean;
+  seenDocKeys: string[];
+  onMarkDocSeen: (trackingKey: string) => void;
   onRefresh: () => void;
   onPreviewPdf: (dossier: PrintableDossier) => void;
 }
@@ -27,16 +35,23 @@ export function SentDossiersTab({
   staffInfo,
   dossiers,
   loading,
+  isRefreshing = false,
+  seenDocKeys,
+  onMarkDocSeen,
   onRefresh,
   onPreviewPdf,
 }: SentDossiersTabProps) {
   const { lang, t } = useLanguage();
   const [expandedCodes, setExpandedCodes] = useState<Record<string, boolean>>({});
+  const seenSet = useMemo(() => new Set(seenDocKeys), [seenDocKeys]);
 
-  const toggleExpand = (maHoSo: string) => {
+  const handleOpenDossier = (dossier: SearchDossierResult, trackKey: string, isUnread: boolean) => {
+    if (isUnread) {
+      onMarkDocSeen(trackKey);
+    }
     setExpandedCodes((prev) => ({
       ...prev,
-      [maHoSo]: !prev[maHoSo],
+      [dossier.maHoSo]: !prev[dossier.maHoSo],
     }));
   };
 
@@ -62,11 +77,13 @@ export function SentDossiersTab({
           <button
             type="button"
             onClick={onRefresh}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-[#0F172A] bg-white/85 hover:bg-white border border-blue-100 shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+            disabled={isRefreshing || loading}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold text-[#0F172A] bg-white/85 hover:bg-white border border-blue-100 shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            <RefreshCw className={`w-4 h-4 text-blue-600 ${loading ? 'animate-spin' : ''}`} />
-            <span>{t('refreshButton')}</span>
+            <RefreshCw
+              className={`w-4 h-4 text-blue-600 ${isRefreshing || loading ? 'animate-spin' : ''}`}
+            />
+            <span>{isRefreshing ? t('refreshingButton') : t('refreshButton')}</span>
           </button>
         </div>
       </div>
@@ -107,10 +124,16 @@ export function SentDossiersTab({
         <div className="space-y-5">
           {dossiers.map((dossier, idx) => {
             const isExpanded = Boolean(expandedCodes[dossier.maHoSo]);
+            const displayTimeline =
+              dossier.timeline.length > 0 ? dossier.timeline : dossier.logs || [];
+            const hasUpdates = Boolean(dossier.logs && dossier.logs.length > 0);
+            const trackKey = getDocReadTrackingKey(dossier);
+            const isUnread = hasUpdates && !seenSet.has(trackKey);
+
             const isCompleted = isFinalLevelApproved(
-              dossier.rawTrangThai,
+              dossier.rawTrangThai || dossier.trangThai,
               dossier.overallStatus,
-              dossier.timeline,
+              displayTimeline,
             );
 
             const statusKind = isCompleted
@@ -136,43 +159,74 @@ export function SentDossiersTab({
             return (
               <article
                 key={`${dossier.maHoSo}-${idx}`}
-                className="frosted-glass-card p-5 sm:p-7 space-y-4 transition-all"
+                onClick={() => handleOpenDossier(dossier, trackKey, isUnread)}
+                className={`cursor-pointer transition-all p-5 sm:p-7 space-y-4 ${
+                  isUnread
+                    ? 'rounded-[24px] backdrop-blur-xl bg-sky-50/95 border-2 border-sky-400/90 shadow-[0_14px_38px_rgba(14,165,233,0.18)] hover:border-sky-500'
+                    : 'frosted-glass-card hover:border-sky-200'
+                }`}
               >
                 {/* Card Summary Header */}
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                  <div className="space-y-2 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
-                      <span className="font-mono font-bold text-[#0F172A] tabular-nums px-3 py-1 rounded-xl bg-sky-50 border border-blue-200/80">
-                        {dossier.maHoSo}
-                      </span>
-                      {dossier.donViNguon && (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-200/80 text-[#1E3A8A] text-xs font-semibold">
-                          <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                          <span>{dossier.donViNguon}</span>
-                        </span>
-                      )}
-                      {dossier.maDonVi && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-800 font-mono text-xs font-bold">
-                          <Hash className="w-3 h-3 text-indigo-600 shrink-0" />
-                          <span>{t('unitCodeBadgePrefix')} {dossier.maDonVi}</span>
-                        </span>
-                      )}
-                      {dossier.ngayGui && (
-                        <span className="font-mono text-xs text-slate-500 tabular-nums">
-                          · {dossier.ngayGui}
-                        </span>
+                  <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                    {/* Unread vs Read Envelope Icon */}
+                    <div
+                      aria-hidden="true"
+                      className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 mt-0.5 transition-all ${
+                        isUnread
+                          ? 'bg-gradient-to-br from-blue-600 to-cyan-500 text-white shadow-[0_6px_16px_rgba(37,99,235,0.28)]'
+                          : 'bg-slate-100/90 border border-slate-200/80 text-slate-500'
+                      }`}
+                    >
+                      {isUnread ? (
+                        <Mail className="w-5 h-5" />
+                      ) : (
+                        <MailOpen className="w-5 h-5" />
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => toggleExpand(dossier.maHoSo)}
-                      className="text-left group cursor-pointer block w-full"
-                    >
-                      <h2 className="text-base sm:text-lg font-extrabold text-[#0F172A] group-hover:text-sky-700 transition-colors leading-relaxed">
+                    <div className="space-y-2 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+                        {isUnread && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-600 text-white text-[11px] font-bold shadow-xs whitespace-nowrap shrink-0">
+                            <span className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0" />
+                            <span>{t('unreadBadge')}</span>
+                          </span>
+                        )}
+                        <span className="font-mono font-bold text-[#0F172A] tabular-nums px-3 py-1 rounded-xl bg-sky-50 border border-blue-200/80">
+                          {dossier.maHoSo}
+                        </span>
+                        {dossier.donViNguon && (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 border border-blue-200/80 text-[#1E3A8A] text-xs font-semibold">
+                            <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            <span>{dossier.donViNguon}</span>
+                          </span>
+                        )}
+                        {dossier.maDonVi && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200/80 text-indigo-800 font-mono text-xs font-bold">
+                            <Hash className="w-3 h-3 text-indigo-600 shrink-0" />
+                            <span>
+                              {t('unitCodeBadgePrefix')} {dossier.maDonVi}
+                            </span>
+                          </span>
+                        )}
+                        {dossier.ngayGui && (
+                          <span className="font-mono text-xs text-slate-500 tabular-nums">
+                            · {dossier.ngayGui}
+                          </span>
+                        )}
+                      </div>
+
+                      <h2
+                        className={`text-base sm:text-lg leading-relaxed transition-colors hover:text-sky-700 ${
+                          isUnread
+                            ? 'font-extrabold text-[#0F172A]'
+                            : 'font-normal text-slate-800'
+                        }`}
+                      >
                         {dossier.tieuDe}
                       </h2>
-                    </button>
+                    </div>
                   </div>
 
                   {/* Right Status + Action Controls */}
@@ -188,12 +242,20 @@ export function SentDossiersTab({
                       {isCompleted && (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (isUnread) {
+                              onMarkDocSeen(trackKey);
+                            }
                             onPreviewPdf({
                               maHoSo: dossier.maHoSo,
                               tieuDe: dossier.tieuDe,
                               noiDung: dossier.noiDung,
-                              nguoiTrinhTen: dossier.nguoiGui || staffInfo.hoTen || dossier.emailGui || staffInfo.email,
+                              nguoiTrinhTen:
+                                dossier.nguoiGui ||
+                                staffInfo.hoTen ||
+                                dossier.emailGui ||
+                                staffInfo.email,
                               nguoiTrinhEmail: dossier.emailGui || staffInfo.email,
                               khoi: dossier.khoi || staffInfo.khoi,
                               donVi: dossier.donVi || staffInfo.phongBan,
@@ -201,9 +263,9 @@ export function SentDossiersTab({
                               maDonVi: dossier.maDonVi,
                               thoiGianTao: dossier.ngayGui,
                               attachments: resolvedAttachments,
-                              steps: dossier.timeline,
-                            })
-                          }
+                              steps: displayTimeline,
+                            });
+                          }}
                           className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-500 hover:brightness-105 shadow-[0_6px_18px_rgba(16,185,129,0.28)] transition-all cursor-pointer whitespace-nowrap"
                         >
                           <Eye className="w-4 h-4 shrink-0" />
@@ -213,7 +275,10 @@ export function SentDossiersTab({
 
                       <button
                         type="button"
-                        onClick={() => toggleExpand(dossier.maHoSo)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenDossier(dossier, trackKey, isUnread);
+                        }}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold text-[#1E3A8A] bg-white/85 hover:bg-sky-50 border border-blue-200/80 transition-colors cursor-pointer whitespace-nowrap"
                       >
                         {isExpanded ? (
@@ -234,7 +299,10 @@ export function SentDossiersTab({
 
                 {/* Expanded Dossier Content, Attachments & Approval Timeline */}
                 {isExpanded && (
-                  <div className="pt-4 border-t border-sky-100 space-y-5">
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="pt-4 border-t border-sky-100 space-y-5 cursor-default"
+                  >
                     <div className="rounded-2xl bg-white/80 border border-blue-100/80 p-4 text-sm text-slate-700 leading-relaxed whitespace-pre-line">
                       {dossier.noiDung || t('noDescriptionText')}
                     </div>
@@ -261,7 +329,7 @@ export function SentDossiersTab({
                       <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1E3A8A]">
                         {t('timelineHeading')}
                       </h3>
-                      <StepperTimeline steps={dossier.timeline} />
+                      <StepperTimeline steps={displayTimeline} />
                     </div>
                   </div>
                 )}

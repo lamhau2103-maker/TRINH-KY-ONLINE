@@ -114,7 +114,7 @@ export function StepperTimeline({ steps }: StepperTimelineProps) {
             <div className="space-y-2.5 leading-relaxed">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-extrabold uppercase tracking-wider text-[#1E3A8A]">
-                  {t('stageLevelLabel', { lv: level })}
+                  {t('stageStepLabel')}
                 </span>
                 {isParallel && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-50 border border-cyan-300 text-cyan-800 text-[11px] font-bold tabular-nums">
@@ -158,8 +158,13 @@ export function StepperTimeline({ steps }: StepperTimelineProps) {
                               {step.hoTen}
                             </span>
                           </div>
+                          {step.email && (
+                            <div className="text-xs text-slate-500 mt-0.5 break-all">
+                              {step.email}
+                            </div>
+                          )}
                           {showTimestamp && (
-                            <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-slate-600 bg-white/70 border border-slate-200/70 px-2 py-0.5 rounded-full">
+                            <div className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-slate-600 bg-white/70 border border-slate-200/70 px-2 py-0.5 rounded-full">
                               <Clock className="w-3 h-3 text-blue-600 shrink-0" />
                               <span>{step.thoiGian}</span>
                             </div>
